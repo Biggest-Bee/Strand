@@ -15,10 +15,10 @@ git fetch origin >nul 2>nul
 for /f %%N in ('git rev-list --count HEAD..@{u} 2^>nul') do set BEHIND=%%N
 if "%BEHIND%"=="" set BEHIND=0
 if %BEHIND% GTR 0 (
-    echo Update found: %BEHIND% new commit(s) - pulling latest...
+    echo Update found: %BEHIND% new commits behind - pulling latest...
     git pull --ff-only >nul 2>nul
     if errorlevel 1 (
-        echo Could not fast-forward ^(local changes or diverged^) - running local checkout.
+        echo Could not fast-forward - local changes or diverged, running local checkout.
     )
 )
 echo Building Strand GUI - first launch after an update can take a few minutes...
