@@ -9,6 +9,10 @@ feature-depth = 1
 [advisories]
 db-path = "~/.cargo/advisory-db"
 yanked = "deny"
+# Scan transitive deps too for unmaintained/unsound crates - new ones
+# fail CI and must be reviewed (ignore list covers known unfixable).
+unmaintained = "all"
+unsound = "all"
 # Unfixable advisories in transitive deps (no safe upgrade exists).
 # Each entry is reviewed; new advisories still fail CI.
 ignore = [
