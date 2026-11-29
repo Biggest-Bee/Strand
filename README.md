@@ -431,6 +431,21 @@ file open Strand:
 
 Alternatively use **Open .strand…** inside the app.
 
+## Agent skill
+
+[`skills/strand/SKILL.md`](skills/strand/SKILL.md) documents Strand for
+AI coding agents: install via `cargo install strand-cli`, scan a project
+to a `.strand` graph, and query it (`impact`, `why`, `deps`, `top`,
+`cycles`, `order`, `diff`, `check`) - every query command supports
+`--json` for machine-readable output. `strand deep --analyze` adds
+interprocedural taint/null/leak findings. The CLI is fully offline and
+deterministic; agents should treat scan warnings (listed by
+`strand info`) as signals that results are incomplete.
+
+Supported clients: any agent that can run shell commands (Claude Code,
+Codex, Cursor, Gemini CLI, etc.). Tested with `cargo install` on
+Windows, Linux, and macOS.
+
 ## File format
 
 See [`docs/FORMAT.md`](docs/FORMAT.md). Highlights:
