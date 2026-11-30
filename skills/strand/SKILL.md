@@ -127,3 +127,8 @@ Strand is invoked entirely through shell commands; `--json` output is
 the machine interface. It works with any agent that can run a terminal
 (Claude Code, Codex, Cursor, Gemini CLI, etc.). An MCP server wrapper
 may come later.
+
+If the user wants to see results visually (a graph canvas, hop rings,
+clickable reports) rather than as text, hand off to the `strand-gui`
+skill - it covers preparing the `.strand` file and launching the
+desktop app.
