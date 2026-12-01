@@ -17,5 +17,17 @@
     "agent-skills",
     "static-analysis",
     "offline"
-  ]
+  ],
+  "interface": {
+    "displayName": "Strand",
+    "developerName": "Biggest-Bee",
+    "shortDescription": "Offline dependency and impact analysis for coding agents",
+    "longDescription": "Strand maps a codebase's dependency graph and answers impact questions: what depends on a file or module, what would break if something changes, and why two modules are connected. Ships as agent skills that drive the strand CLI, plus an optional desktop GUI for interactive exploration. Fully offline, deterministic, and local-first.",
+    "category": "Coding",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/Biggest-Bee/Strand"
+  }
 }
