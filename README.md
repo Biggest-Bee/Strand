@@ -1,6 +1,6 @@
 # Strand
 
-[![HOL Guard](https://img.shields.io/endpoint?url=https%3A%2F%2Fhol.org%2Fapi%2Fregistry%2Fbadges%2Fplugin%3Fslug%3Dbiggest-bee%252Fstrand%26metric%3Drelease)](https://hol.org/registry/plugins/biggest-bee%2Fstrand?utm_source=hol_marketplace&utm_medium=plugins_badge&utm_campaign=plugins&utm_content=biggest-bee%2Fstrand&ref=plugin-author-4f46bccb)
+[![HOL Guard](https://img.shields.io/endpoint?url=https%3A%2F%2Fhol.org%2Fapi%2Fregistry%2Fbadges%2Fplugin%3Fslug%3Dbiggest-bee%252Fstrand%26metric%3Drelease)](https://hol.org/registry/plugins/biggest-bee%2Fstrand?utm_source=hol_marketplace&amp;utm_medium=plugins_badge&amp;utm_campaign=plugins&amp;utm_content=biggest-bee%2Fstrand&amp;ref=plugin-author-4f46bccb)
 
 [![CI](https://github.com/Biggest-Bee/Strand/actions/workflows/ci.yml/badge.svg)](https://github.com/Biggest-Bee/Strand/actions/workflows/ci.yml)
 [![Plugin Scanner](https://github.com/Biggest-Bee/Strand/actions/workflows/plugin-scanner.yml/badge.svg)](https://github.com/Biggest-Bee/Strand/actions/workflows/plugin-scanner.yml)
