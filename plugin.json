@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "strand",
+  "version": "0.4.4",
+  "description": "Offline dependency and impact analysis for coding agents: map a codebase's dependency graph and answer what-breaks-if questions via the strand CLI, plus an optional GUI.",
+  "author": {
+    "name": "Wynn Nguyen",
+    "url": "https://github.com/Biggest-Bee"
+  },
+  "homepage": "https://github.com/Biggest-Bee/Strand",
+  "repository": "https://github.com/Biggest-Bee/Strand",
+  "license": "MIT",
+  "keywords": [
+    "strand",
+    "dependency-analysis",
+    "impact-analysis",
+    "agent-skills",
+    "static-analysis",
+    "offline"
+  ]
+}
