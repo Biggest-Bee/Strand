@@ -5,7 +5,6 @@ edition.workspace = true
 description = "Desktop GUI for Strand dependency/impact analysis (eframe/egui)"
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 readme.workspace = true
 keywords = ["gui", "visualization", "dependency-graph"]
 categories = ["visualization"]
@@ -16,7 +15,6 @@ strand-deep = { path = "../strand-deep", version = "0.3.0" }
 strand-store = { path = "../strand-store", version = "0.2.2" }
 eframe = "0.37"
 rfd = "0.18"
-egui = "0.35"
 serde_json.workspace = true
 petgraph.workspace = true
 ureq = "3.5.2"

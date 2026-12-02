@@ -5,7 +5,6 @@ edition.workspace = true
 description = "Embeddable read-write graph store: immutable CSR base + WAL delta + compaction"
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 readme.workspace = true
 keywords = ["storage", "wal", "embedded-database", "graph"]
 categories = ["database-implementations"]

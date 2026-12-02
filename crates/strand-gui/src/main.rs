@@ -1676,7 +1676,7 @@ impl StrandApp {
         self.poll_layout(ui.ctx());
         let response = ui.interact(
             rect,
-            ui.id().with("graph_canvas"),
+            ui.scope_id().with("graph_canvas"),
             egui::Sense::click_and_drag(),
         );
 

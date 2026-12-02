@@ -5,7 +5,6 @@ edition.workspace = true
 description = "Memory-mapped CSR graph engine and dependency/impact analysis algorithms"
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 documentation.workspace = true
 readme.workspace = true
 keywords = ["graph", "csr", "mmap", "dependency-analysis"]
