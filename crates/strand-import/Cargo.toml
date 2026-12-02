@@ -1,10 +1,11 @@
 [package]
 name = "strand-import"
 version = "0.14.1"
-edition = "2021"
+edition.workspace = true
 description = "Importers for strand graphs: cargo metadata, CSV/TSV, lockfiles (Cargo.lock, package-lock, poetry.lock, go.mod, pom.xml), and source scanners (Rust/Python/JS)"
-license = "MIT"
-repository = "https://github.com/Biggest-Bee/Strand"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 readme.workspace = true
 keywords = ["import", "parsers", "dependency-graph", "lockfile"]
 categories = ["parser-implementations"]

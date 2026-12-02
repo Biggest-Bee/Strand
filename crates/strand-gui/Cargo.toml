@@ -1,10 +1,11 @@
 [package]
 name = "strand-gui"
 version = "0.3.12"
-edition = "2021"
+edition.workspace = true
 description = "Desktop GUI for Strand dependency/impact analysis (eframe/egui)"
-license = "MIT"
-repository = "https://github.com/Biggest-Bee/Strand"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 readme.workspace = true
 keywords = ["gui", "visualization", "dependency-graph"]
 categories = ["visualization"]

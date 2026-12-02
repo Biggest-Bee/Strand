@@ -1,10 +1,11 @@
 [package]
 name = "strand-store"
 version = "0.2.3"
-edition = "2021"
+edition.workspace = true
 description = "Embeddable read-write graph store: immutable CSR base + WAL delta + compaction"
-license = "MIT"
-repository = "https://github.com/Biggest-Bee/Strand"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 readme.workspace = true
 keywords = ["storage", "wal", "embedded-database", "graph"]
 categories = ["database-implementations"]
