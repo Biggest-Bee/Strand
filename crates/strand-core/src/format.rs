@@ -109,29 +109,34 @@ pub fn decode_header(buf: &[u8]) -> Result<Header> {
     })
 }
 
-/// Round `n` up to a multiple of 8.
+/// Round `n` up to a multiple of 8. Saturates rather than wrapping: callers
+/// treat an overflowing length as "does not fit" via the bounds check.
 #[inline]
 pub fn align8(n: u64) -> u64 {
-    (n + 7) & !7
+    n.checked_add(7).map(|v| v & !7).unwrap_or(u64::MAX)
 }
 
 /// Byte length of section `idx`, given the header and the two variable-length
 /// inputs (`name_bytes` blob length and `node_meta` section length).
+/// Saturating: a corrupt header claiming huge counts yields huge lengths,
+/// which the open-time bounds check then rejects.
 fn section_len(idx: usize, h: &Header, name_bytes_len: u64, node_meta_len: u64) -> u64 {
     let nn = h.n_nodes;
     let ne = h.n_edges;
     match idx {
-        sec::FWD_OFFSETS | sec::REV_OFFSETS | sec::NAME_OFFSETS => (nn + 1) * 8,
-        sec::FWD_TARGETS | sec::REV_SOURCES => ne * 4,
+        sec::FWD_OFFSETS | sec::REV_OFFSETS | sec::NAME_OFFSETS => {
+            nn.saturating_add(1).saturating_mul(8)
+        }
+        sec::FWD_TARGETS | sec::REV_SOURCES => ne.saturating_mul(4),
         sec::FWD_WEIGHTS | sec::REV_WEIGHTS => {
             if h.has_weights() {
-                ne * 4
+                ne.saturating_mul(4)
             } else {
                 0
             }
         }
         sec::NAME_BYTES => name_bytes_len,
-        sec::NAME_INDEX => nn * 4,
+        sec::NAME_INDEX => nn.saturating_mul(4),
         sec::NODE_META => node_meta_len,
         _ => unreachable!("section index out of range"),
     }
@@ -149,7 +154,7 @@ pub fn layout(h: &Header, name_bytes_len: u64, node_meta_len: u64) -> [(u64, u64
         pos = align8(pos);
         let len = section_len(i, h, name_bytes_len, node_meta_len);
         *slot = (pos, len);
-        pos += len;
+        pos = pos.saturating_add(len);
     }
     out
 }

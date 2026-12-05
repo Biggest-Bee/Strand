@@ -37,7 +37,9 @@ fn note_dep(deps: &mut BTreeMap<String, EdgeKind>, dep: String, kind: EdgeKind) 
 /// and conventional build/tooling output (`.next`, `dist`, `out`,
 /// `coverage`, framework caches). `build` is deliberately absent -
 /// some projects keep real sources there.
-const SKIP_DIRS: &[&str] = &[
+/// Directory names skipped by every scanner (and by `strand watch`'s
+/// change detection, which must mirror what the scanners see).
+pub const SKIP_DIRS: &[&str] = &[
     "target",
     ".git",
     "node_modules",
@@ -3060,400 +3062,406 @@ fn py_import_refs<'t>(
             for cap in m.captures() {
                 let node = cap.node;
                 match node.kind() {
-                "import_statement" => {
-                    let mut cursor = node.walk();
-                    for name in node.children_by_field_name("name", &mut cursor) {
-                        // `import a.b` binds `a`; `import a.b as c` binds `c`.
-                        if name.kind() == "aliased_import" {
-                            if let Some(alias) = name.child_by_field_name("alias") {
-                                if let Ok(t) = alias.utf8_text(text.as_bytes()) {
-                                    bound.insert(t.to_string());
-                                }
-                            }
-                            if let Some(d) = name.child_by_field_name("name") {
-                                if let Some(segs) = dotted_segs(d, text) {
-                                    out.push(PyRef::Import(segs));
-                                }
-                            }
-                        } else if let Some(segs) = dotted_segs(name, text) {
-                            bound.insert(segs[0].clone());
-                            out.push(PyRef::Import(segs));
-                        }
-                    }
-                }
-                "import_from_statement" => {
-                    let level_segs = node
-                        .child_by_field_name("module_name")
-                        .and_then(|m| rel_mod_segs(m, text));
-                    let mut names = Vec::new();
-                    let mut cursor = node.walk();
-                    for name in node.children_by_field_name("name", &mut cursor) {
-                        // dotted_name, aliased_import, or wildcard_import.
-                        if name.kind() == "aliased_import" {
-                            if let Some(alias) = name.child_by_field_name("alias") {
-                                if let Ok(t) = alias.utf8_text(text.as_bytes()) {
-                                    bound.insert(t.to_string());
-                                }
-                            }
-                        }
-                        let dotted = if name.kind() == "aliased_import" {
-                            name.child_by_field_name("name")
-                        } else if name.kind() == "dotted_name" {
-                            Some(name)
-                        } else {
-                            None
-                        };
-                        if let Some(d) = dotted {
-                            if let Ok(t) = d.utf8_text(text.as_bytes()) {
-                                let t = t.trim();
-                                // Import names are single identifiers;
-                                // anything dotted isn't a real name.
-                                if !t.is_empty()
-                                    && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                                {
-                                    names.push(t.to_string());
-                                    bound.insert(t.to_string());
-                                }
-                            }
-                        }
-                    }
-                    if let Some((level, segs)) = level_segs {
-                        out.push(PyRef::From { level, segs, names });
-                    }
-                }
-                "assignment" => {
-                    // Framework convention lists: `pytest_plugins = [...]`,
-                    // `INSTALLED_APPS = [...]` - literal dotted strings the
-                    // frameworks import on our behalf.
-                    if let (Some(l), Some(r)) = (
-                        node.child_by_field_name("left"),
-                        node.child_by_field_name("right"),
-                    ) {
-                        if l.kind() == "identifier" {
-                            if let Ok(name) = l.utf8_text(text.as_bytes()) {
-                                if matches!(
-                                    name,
-                                    "pytest_plugins" | "INSTALLED_APPS" | "CELERY_IMPORTS"
-                                ) {
-                                    if let Some(strings) = py_convention_strings(&env, r, text) {
-                                        if !strings.is_empty() {
-                                            out.push(PyRef::Convention(strings));
-                                        }
-                                    }
-                                } else if matches!(
-                                    name,
-                                    "STATICFILES_DIRS" | "MEDIA_ROOT" | "STATIC_ROOT"
-                                ) {
-                                    // Django path-valued settings - data
-                                    // coupling, resolved against disk.
-                                    if let Some(strings) = py_convention_strings(&env, r, text) {
-                                        for s in strings {
-                                            out.push(PyRef::DataFile(s));
-                                        }
+                    "import_statement" => {
+                        let mut cursor = node.walk();
+                        for name in node.children_by_field_name("name", &mut cursor) {
+                            // `import a.b` binds `a`; `import a.b as c` binds `c`.
+                            if name.kind() == "aliased_import" {
+                                if let Some(alias) = name.child_by_field_name("alias") {
+                                    if let Ok(t) = alias.utf8_text(text.as_bytes()) {
+                                        bound.insert(t.to_string());
                                     }
                                 }
-                            }
-                        }
-                    }
-                }
-                "call" => {
-                    // Callee text, extracted once and shared by every
-                    // feature check below (dyn import, run_path,
-                    // spec_from_file_location, native loads, file
-                    // reads, glob, entry_points, getattr).
-                    let call_ft = node
-                        .child_by_field_name("function")
-                        .and_then(|f| f.utf8_text(text.as_bytes()).ok());
-                    // Dynamic imports with literal arguments:
-                    // `import_module("a.b")`, `importlib.import_module("a.b")`,
-                    // `__import__("a.b")`. Non-literal args are counted as
-                    // dynamic sites (invisible edges) for the warning.
-                    match py_dyn_call_kind(node, text, &env) {
-                        PyDynCall::Literal(paths) => {
-                            for segs in paths {
+                                if let Some(d) = name.child_by_field_name("name") {
+                                    if let Some(segs) = dotted_segs(d, text) {
+                                        out.push(PyRef::Import(segs));
+                                    }
+                                }
+                            } else if let Some(segs) = dotted_segs(name, text) {
+                                bound.insert(segs[0].clone());
                                 out.push(PyRef::Import(segs));
                             }
                         }
-                        PyDynCall::Dynamic => {
-                            // Same-file call-site propagation: `def f(n):
-                            // import_module(n)` called with literals
-                            // resolves through the parameter.
-                            let resolved = py_first_arg(node).and_then(|arg| {
-                                py_dyn_callsite_paths(tree.root_node(), arg, text, &env)
-                            });
-                            match resolved {
-                                Some((paths, unresolved)) => {
-                                    for segs in paths {
-                                        out.push(PyRef::Import(segs));
-                                    }
-                                    if unresolved {
-                                        dynamic += 1;
-                                    }
-                                }
-                                None => {
-                                    dynamic += 1;
-                                    if py_first_arg(node).is_some_and(|a| py_source_hint(a, text)) {
-                                        env_cfg += 1;
-                                    }
-                                }
-                            }
-                        }
-                        PyDynCall::NotDynamic => {}
                     }
-                    // `runpy.run_path("script.py")` - literal/const file
-                    // path dep (module path handled above via run_module).
-                    if let Some(ft) = call_ft {
-                        if ft == "run_path" || ft.ends_with(".run_path") {
-                            match py_first_arg(node).and_then(|a| py_eval_strset(&env, a, text, 0))
-                            {
-                                Some(vals) => {
-                                    for v in vals {
-                                        out.push(PyRef::PathDep(v));
+                    "import_from_statement" => {
+                        let level_segs = node
+                            .child_by_field_name("module_name")
+                            .and_then(|m| rel_mod_segs(m, text));
+                        let mut names = Vec::new();
+                        let mut cursor = node.walk();
+                        for name in node.children_by_field_name("name", &mut cursor) {
+                            // dotted_name, aliased_import, or wildcard_import.
+                            if name.kind() == "aliased_import" {
+                                if let Some(alias) = name.child_by_field_name("alias") {
+                                    if let Ok(t) = alias.utf8_text(text.as_bytes()) {
+                                        bound.insert(t.to_string());
                                     }
                                 }
-                                None => dynamic += 1,
+                            }
+                            let dotted = if name.kind() == "aliased_import" {
+                                name.child_by_field_name("name")
+                            } else if name.kind() == "dotted_name" {
+                                Some(name)
+                            } else {
+                                None
+                            };
+                            if let Some(d) = dotted {
+                                if let Ok(t) = d.utf8_text(text.as_bytes()) {
+                                    let t = t.trim();
+                                    // Import names are single identifiers;
+                                    // anything dotted isn't a real name.
+                                    if !t.is_empty()
+                                        && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                                    {
+                                        names.push(t.to_string());
+                                        bound.insert(t.to_string());
+                                    }
+                                }
                             }
                         }
-                        // `importlib.util.spec_from_file_location("n",
-                        // "path.py")` - second arg is the file path.
-                        if ft == "spec_from_file_location"
-                            || ft.ends_with(".spec_from_file_location")
-                        {
-                            let path_arg = node
-                                .child_by_field_name("arguments")
-                                .map(|args| {
-                                    let mut c = args.walk();
-                                    let kids: Vec<_> = args
-                                        .children(&mut c)
-                                        .filter(|k| !matches!(k.kind(), "(" | ")" | ","))
-                                        .collect();
-                                    kids.into_iter().nth(1)
-                                })
-                                .flatten();
-                            match path_arg.and_then(|a| py_eval_strset(&env, a, text, 0)) {
-                                Some(vals) => {
-                                    for v in vals {
-                                        out.push(PyRef::PathDep(v));
-                                    }
-                                }
-                                None => dynamic += 1,
-                            }
+                        if let Some((level, segs)) = level_segs {
+                            out.push(PyRef::From { level, segs, names });
                         }
-                        // Native library loads: `ctypes.CDLL("x.so")`,
-                        // `ctypes.PyDLL`, `ctypes.WinDLL`,
-                        // `ctypes.*.LoadLibrary("x.dll")` - literal
-                        // names become `native:` edges; computed names
-                        // are invisible edges worth a warning.
-                        // `CDLL(None)` is the main-program handle, not
-                        // a library - skipped entirely.
-                        let is_lib_load = ft == "CDLL"
-                            || ft == "PyDLL"
-                            || ft == "WinDLL"
-                            || ft == "LoadLibrary"
-                            || ft.ends_with(".CDLL")
-                            || ft.ends_with(".PyDLL")
-                            || ft.ends_with(".WinDLL")
-                            || ft.ends_with(".LoadLibrary");
-                        if is_lib_load {
-                            let arg = py_first_arg(node);
-                            let is_none = arg.is_some_and(|a| a.kind() == "none");
-                            match arg.and_then(|a| py_eval_strset(&env, a, text, 0)) {
-                                Some(vals) => {
-                                    for v in vals {
-                                        out.push(PyRef::NativeLib(v));
-                                    }
-                                }
-                                None if !is_none => {
-                                    if needs_env {
-                                        native_dyn += 1;
-                                    } else if let Some(a) = arg {
-                                        deferred.push((a, true));
-                                    } else {
-                                        native_dyn += 1;
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                        // File reads: `open`/`io.open`/`*.open`,
-                        // `Path(...)`, `os.open`, and the
-                        // `read_csv`/`read_excel`/`*.load` family.
-                        // Literal paths become data-file edges only
-                        // when the file exists on disk.
-                        let is_file_call = ft == "open"
-                            || ft == "Path"
-                            || ft.ends_with(".open")
-                            || ft.ends_with(".Path")
-                            || matches!(
-                                ft,
-                                "read_csv"
-                                    | "read_excel"
-                                    | "read_json"
-                                    | "read_parquet"
-                                    | "read_table"
-                                    | "read_feather"
-                                    | "read_hdf"
-                                    | "read_stata"
-                                    | "read_sas"
-                                    | "read_spss"
-                                    | "read_html"
-                                    | "read_xml"
-                                    | "read_sql"
-                                    | "read_clipboard"
-                            )
-                            || (ft.contains('.')
-                                && (ft.ends_with(".read_csv")
-                                    || ft.ends_with(".read_excel")
-                                    || ft.ends_with(".read_json")
-                                    || ft.ends_with(".read_parquet")
-                                    || ft.ends_with(".read_table")
-                                    || ft.ends_with(".load")
-                                    || ft.ends_with(".imread")));
-                        if is_file_call {
-                            if let Some(arg) = py_first_arg(node) {
-                                match py_eval_strset(&env, arg, text, 0) {
-                                    Some(vals) => {
-                                        for v in vals {
-                                            out.push(PyRef::DataFile(v));
+                    }
+                    "assignment" => {
+                        // Framework convention lists: `pytest_plugins = [...]`,
+                        // `INSTALLED_APPS = [...]` - literal dotted strings the
+                        // frameworks import on our behalf.
+                        if let (Some(l), Some(r)) = (
+                            node.child_by_field_name("left"),
+                            node.child_by_field_name("right"),
+                        ) {
+                            if l.kind() == "identifier" {
+                                if let Ok(name) = l.utf8_text(text.as_bytes()) {
+                                    if matches!(
+                                        name,
+                                        "pytest_plugins" | "INSTALLED_APPS" | "CELERY_IMPORTS"
+                                    ) {
+                                        if let Some(strings) = py_convention_strings(&env, r, text)
+                                        {
+                                            if !strings.is_empty() {
+                                                out.push(PyRef::Convention(strings));
+                                            }
+                                        }
+                                    } else if matches!(
+                                        name,
+                                        "STATICFILES_DIRS" | "MEDIA_ROOT" | "STATIC_ROOT"
+                                    ) {
+                                        // Django path-valued settings - data
+                                        // coupling, resolved against disk.
+                                        if let Some(strings) = py_convention_strings(&env, r, text)
+                                        {
+                                            for s in strings {
+                                                out.push(PyRef::DataFile(s));
+                                            }
                                         }
                                     }
-                                    None if !needs_env => deferred.push((arg, false)),
-                                    None => {}
                                 }
                             }
                         }
                     }
-                    // glob.glob/iglob/Path.glob with a literal or
-                    // const-derived pattern - matched against the file set.
-                    if let Some(ft) = call_ft {
-                        let is_glob = ft == "glob"
-                            || ft == "iglob"
-                            || ft.ends_with(".glob")
-                            || ft.ends_with(".iglob");
-                        if is_glob {
+                    "call" => {
+                        // Callee text, extracted once and shared by every
+                        // feature check below (dyn import, run_path,
+                        // spec_from_file_location, native loads, file
+                        // reads, glob, entry_points, getattr).
+                        let call_ft = node
+                            .child_by_field_name("function")
+                            .and_then(|f| f.utf8_text(text.as_bytes()).ok());
+                        // Dynamic imports with literal arguments:
+                        // `import_module("a.b")`, `importlib.import_module("a.b")`,
+                        // `__import__("a.b")`. Non-literal args are counted as
+                        // dynamic sites (invisible edges) for the warning.
+                        match py_dyn_call_kind(node, text, &env) {
+                            PyDynCall::Literal(paths) => {
+                                for segs in paths {
+                                    out.push(PyRef::Import(segs));
+                                }
+                            }
+                            PyDynCall::Dynamic => {
+                                // Same-file call-site propagation: `def f(n):
+                                // import_module(n)` called with literals
+                                // resolves through the parameter.
+                                let resolved = py_first_arg(node).and_then(|arg| {
+                                    py_dyn_callsite_paths(tree.root_node(), arg, text, &env)
+                                });
+                                match resolved {
+                                    Some((paths, unresolved)) => {
+                                        for segs in paths {
+                                            out.push(PyRef::Import(segs));
+                                        }
+                                        if unresolved {
+                                            dynamic += 1;
+                                        }
+                                    }
+                                    None => {
+                                        dynamic += 1;
+                                        if py_first_arg(node)
+                                            .is_some_and(|a| py_source_hint(a, text))
+                                        {
+                                            env_cfg += 1;
+                                        }
+                                    }
+                                }
+                            }
+                            PyDynCall::NotDynamic => {}
+                        }
+                        // `runpy.run_path("script.py")` - literal/const file
+                        // path dep (module path handled above via run_module).
+                        if let Some(ft) = call_ft {
+                            if ft == "run_path" || ft.ends_with(".run_path") {
+                                match py_first_arg(node)
+                                    .and_then(|a| py_eval_strset(&env, a, text, 0))
+                                {
+                                    Some(vals) => {
+                                        for v in vals {
+                                            out.push(PyRef::PathDep(v));
+                                        }
+                                    }
+                                    None => dynamic += 1,
+                                }
+                            }
+                            // `importlib.util.spec_from_file_location("n",
+                            // "path.py")` - second arg is the file path.
+                            if ft == "spec_from_file_location"
+                                || ft.ends_with(".spec_from_file_location")
+                            {
+                                let path_arg = node
+                                    .child_by_field_name("arguments")
+                                    .map(|args| {
+                                        let mut c = args.walk();
+                                        let kids: Vec<_> = args
+                                            .children(&mut c)
+                                            .filter(|k| !matches!(k.kind(), "(" | ")" | ","))
+                                            .collect();
+                                        kids.into_iter().nth(1)
+                                    })
+                                    .flatten();
+                                match path_arg.and_then(|a| py_eval_strset(&env, a, text, 0)) {
+                                    Some(vals) => {
+                                        for v in vals {
+                                            out.push(PyRef::PathDep(v));
+                                        }
+                                    }
+                                    None => dynamic += 1,
+                                }
+                            }
+                            // Native library loads: `ctypes.CDLL("x.so")`,
+                            // `ctypes.PyDLL`, `ctypes.WinDLL`,
+                            // `ctypes.*.LoadLibrary("x.dll")` - literal
+                            // names become `native:` edges; computed names
+                            // are invisible edges worth a warning.
+                            // `CDLL(None)` is the main-program handle, not
+                            // a library - skipped entirely.
+                            let is_lib_load = ft == "CDLL"
+                                || ft == "PyDLL"
+                                || ft == "WinDLL"
+                                || ft == "LoadLibrary"
+                                || ft.ends_with(".CDLL")
+                                || ft.ends_with(".PyDLL")
+                                || ft.ends_with(".WinDLL")
+                                || ft.ends_with(".LoadLibrary");
+                            if is_lib_load {
+                                let arg = py_first_arg(node);
+                                let is_none = arg.is_some_and(|a| a.kind() == "none");
+                                match arg.and_then(|a| py_eval_strset(&env, a, text, 0)) {
+                                    Some(vals) => {
+                                        for v in vals {
+                                            out.push(PyRef::NativeLib(v));
+                                        }
+                                    }
+                                    None if !is_none => {
+                                        if needs_env {
+                                            native_dyn += 1;
+                                        } else if let Some(a) = arg {
+                                            deferred.push((a, true));
+                                        } else {
+                                            native_dyn += 1;
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            // File reads: `open`/`io.open`/`*.open`,
+                            // `Path(...)`, `os.open`, and the
+                            // `read_csv`/`read_excel`/`*.load` family.
+                            // Literal paths become data-file edges only
+                            // when the file exists on disk.
+                            let is_file_call = ft == "open"
+                                || ft == "Path"
+                                || ft.ends_with(".open")
+                                || ft.ends_with(".Path")
+                                || matches!(
+                                    ft,
+                                    "read_csv"
+                                        | "read_excel"
+                                        | "read_json"
+                                        | "read_parquet"
+                                        | "read_table"
+                                        | "read_feather"
+                                        | "read_hdf"
+                                        | "read_stata"
+                                        | "read_sas"
+                                        | "read_spss"
+                                        | "read_html"
+                                        | "read_xml"
+                                        | "read_sql"
+                                        | "read_clipboard"
+                                )
+                                || (ft.contains('.')
+                                    && (ft.ends_with(".read_csv")
+                                        || ft.ends_with(".read_excel")
+                                        || ft.ends_with(".read_json")
+                                        || ft.ends_with(".read_parquet")
+                                        || ft.ends_with(".read_table")
+                                        || ft.ends_with(".load")
+                                        || ft.ends_with(".imread")));
+                            if is_file_call {
+                                if let Some(arg) = py_first_arg(node) {
+                                    match py_eval_strset(&env, arg, text, 0) {
+                                        Some(vals) => {
+                                            for v in vals {
+                                                out.push(PyRef::DataFile(v));
+                                            }
+                                        }
+                                        None if !needs_env => deferred.push((arg, false)),
+                                        None => {}
+                                    }
+                                }
+                            }
+                        }
+                        // glob.glob/iglob/Path.glob with a literal or
+                        // const-derived pattern - matched against the file set.
+                        if let Some(ft) = call_ft {
+                            let is_glob = ft == "glob"
+                                || ft == "iglob"
+                                || ft.ends_with(".glob")
+                                || ft.ends_with(".iglob");
+                            if is_glob {
+                                if let Some(args) = node.child_by_field_name("arguments") {
+                                    let evaluated = {
+                                        let mut c = args.walk();
+                                        let found = args
+                                            .children(&mut c)
+                                            .find(|c| !matches!(c.kind(), "(" | ")" | ","))
+                                            .and_then(|arg| py_eval_strset(&env, arg, text, 0));
+                                        found
+                                    };
+                                    match evaluated {
+                                        // Literal/const-derived pattern -
+                                        // expand against the scanned files.
+                                        // Non-wildcard patterns are exact
+                                        // matches, which is correct.
+                                        Some(vals) => {
+                                            let pats: Vec<String> = vals.into_iter().collect();
+                                            if !pats.is_empty() {
+                                                out.push(PyRef::Glob(pats));
+                                            }
+                                        }
+                                        // Computed pattern - invisible
+                                        // edges, count for the warning.
+                                        None => dynamic += 1,
+                                    }
+                                } else {
+                                    dynamic += 1;
+                                }
+                            }
+                        }
+                        // `entry_points(group="x")` and
+                        // `entry_points().select(group="x")` - consumer side
+                        // of declared entry points; resolved by the caller
+                        // once the group->targets map is known. No `group`
+                        // kwarg selects all groups (empty vec). `.select`
+                        // only counts when it has a group kwarg - a bare
+                        // `entry_points().select(name=...)` selects by entry
+                        // name, not group, and stays unresolved.
+                        if let Some(ft) = call_ft {
+                            let is_ep_call = ft == "entry_points" || ft.ends_with(".entry_points");
+                            let is_ep_select = ft.ends_with(".select");
+                            if is_ep_call || is_ep_select {
+                                if let Some(args) = node.child_by_field_name("arguments") {
+                                    let groups = {
+                                        let mut c = args.walk();
+                                        let found = args
+                                            .children(&mut c)
+                                            .filter(|ch| ch.kind() == "keyword_argument")
+                                            .find_map(|kw| {
+                                                let name =
+                                                    kw.child_by_field_name("name").and_then(
+                                                        |n| n.utf8_text(text.as_bytes()).ok(),
+                                                    )?;
+                                                if name != "group" {
+                                                    return None;
+                                                }
+                                                let value = kw.child_by_field_name("value")?;
+                                                Some(value)
+                                            })
+                                            .map(|v| {
+                                                py_eval_strset(&env, v, text, 0)
+                                                    .map(|s| s.into_iter().collect::<Vec<_>>())
+                                            });
+                                        found
+                                    };
+                                    match groups {
+                                        // group= literal/const -> those groups.
+                                        Some(Some(gs)) => out.push(PyRef::EpGroup(gs)),
+                                        // group= computed -> dynamic site.
+                                        Some(None) => dynamic += 1,
+                                        // entry_points() with no group -> all
+                                        // groups; bare .select() has no group
+                                        // semantics - ignore it.
+                                        None => {
+                                            if is_ep_call {
+                                                out.push(PyRef::EpGroup(Vec::new()));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // `getattr(<imported-name>, ...)` - dynamic attribute
+                        // dispatch; module __getattr__ may lazily import, so
+                        // edges can be invisible. First arg must be a bare
+                        // identifier; resolved against `bound` after the walk.
+                        if call_ft == Some("getattr") {
                             if let Some(args) = node.child_by_field_name("arguments") {
-                                let evaluated = {
+                                let first_ident = {
                                     let mut c = args.walk();
                                     let found = args
                                         .children(&mut c)
                                         .find(|c| !matches!(c.kind(), "(" | ")" | ","))
-                                        .and_then(|arg| py_eval_strset(&env, arg, text, 0));
+                                        .filter(|a| a.kind() == "identifier")
+                                        .and_then(|a| a.utf8_text(text.as_bytes()).ok())
+                                        .map(|t| t.to_string());
                                     found
                                 };
-                                match evaluated {
-                                    // Literal/const-derived pattern -
-                                    // expand against the scanned files.
-                                    // Non-wildcard patterns are exact
-                                    // matches, which is correct.
-                                    Some(vals) => {
-                                        let pats: Vec<String> = vals.into_iter().collect();
-                                        if !pats.is_empty() {
-                                            out.push(PyRef::Glob(pats));
-                                        }
-                                    }
-                                    // Computed pattern - invisible
-                                    // edges, count for the warning.
-                                    None => dynamic += 1,
-                                }
-                            } else {
-                                dynamic += 1;
-                            }
-                        }
-                    }
-                    // `entry_points(group="x")` and
-                    // `entry_points().select(group="x")` - consumer side
-                    // of declared entry points; resolved by the caller
-                    // once the group->targets map is known. No `group`
-                    // kwarg selects all groups (empty vec). `.select`
-                    // only counts when it has a group kwarg - a bare
-                    // `entry_points().select(name=...)` selects by entry
-                    // name, not group, and stays unresolved.
-                    if let Some(ft) = call_ft {
-                        let is_ep_call = ft == "entry_points" || ft.ends_with(".entry_points");
-                        let is_ep_select = ft.ends_with(".select");
-                        if is_ep_call || is_ep_select {
-                            if let Some(args) = node.child_by_field_name("arguments") {
-                                let groups = {
-                                    let mut c = args.walk();
-                                    let found = args
-                                        .children(&mut c)
-                                        .filter(|ch| ch.kind() == "keyword_argument")
-                                        .find_map(|kw| {
-                                            let name = kw
-                                                .child_by_field_name("name")
-                                                .and_then(|n| n.utf8_text(text.as_bytes()).ok())?;
-                                            if name != "group" {
-                                                return None;
-                                            }
-                                            let value = kw.child_by_field_name("value")?;
-                                            Some(value)
-                                        })
-                                        .map(|v| {
-                                            py_eval_strset(&env, v, text, 0)
-                                                .map(|s| s.into_iter().collect::<Vec<_>>())
-                                        });
-                                    found
-                                };
-                                match groups {
-                                    // group= literal/const -> those groups.
-                                    Some(Some(gs)) => out.push(PyRef::EpGroup(gs)),
-                                    // group= computed -> dynamic site.
-                                    Some(None) => dynamic += 1,
-                                    // entry_points() with no group -> all
-                                    // groups; bare .select() has no group
-                                    // semantics - ignore it.
-                                    None => {
-                                        if is_ep_call {
-                                            out.push(PyRef::EpGroup(Vec::new()));
-                                        }
-                                    }
+                                if let Some(t) = first_ident {
+                                    getattr_objs.push(t);
                                 }
                             }
                         }
                     }
-                    // `getattr(<imported-name>, ...)` - dynamic attribute
-                    // dispatch; module __getattr__ may lazily import, so
-                    // edges can be invisible. First arg must be a bare
-                    // identifier; resolved against `bound` after the walk.
-                    if call_ft == Some("getattr") {
-                        if let Some(args) = node.child_by_field_name("arguments") {
-                            let first_ident = {
-                                let mut c = args.walk();
-                                let found = args
-                                    .children(&mut c)
-                                    .find(|c| !matches!(c.kind(), "(" | ")" | ","))
-                                    .filter(|a| a.kind() == "identifier")
-                                    .and_then(|a| a.utf8_text(text.as_bytes()).ok())
-                                    .map(|t| t.to_string());
-                                found
-                            };
-                            if let Some(t) = first_ident {
-                                getattr_objs.push(t);
+                    "attribute" => {
+                        // `ctypes.windll.kernel32` / `ctypes.cdll.msvcrt` /
+                        // `ctypes.oledll.X` / `ctypes.pydll.X` - attribute
+                        // access itself performs the library load (unlike
+                        // `cdll.LoadLibrary`, a method needing a call).
+                        if let Ok(t) = node.utf8_text(text.as_bytes()) {
+                            if let Some(rest) = t.strip_prefix("ctypes.") {
+                                let segs: Vec<&str> = rest.split('.').collect();
+                                if segs.len() == 2
+                                    && matches!(segs[0], "windll" | "cdll" | "oledll" | "pydll")
+                                    && segs[1] != "LoadLibrary"
+                                    && !segs[1].is_empty()
+                                {
+                                    out.push(PyRef::NativeLib(segs[1].to_string()));
+                                }
                             }
                         }
                     }
+                    _ => {}
                 }
-                "attribute" => {
-                    // `ctypes.windll.kernel32` / `ctypes.cdll.msvcrt` /
-                    // `ctypes.oledll.X` / `ctypes.pydll.X` - attribute
-                    // access itself performs the library load (unlike
-                    // `cdll.LoadLibrary`, a method needing a call).
-                    if let Ok(t) = node.utf8_text(text.as_bytes()) {
-                        if let Some(rest) = t.strip_prefix("ctypes.") {
-                            let segs: Vec<&str> = rest.split('.').collect();
-                            if segs.len() == 2
-                                && matches!(segs[0], "windll" | "cdll" | "oledll" | "pydll")
-                                && segs[1] != "LoadLibrary"
-                                && !segs[1].is_empty()
-                            {
-                                out.push(PyRef::NativeLib(segs[1].to_string()));
-                            }
-                        }
-                    }
-                }
-                _ => {}
             }
-        }
         }
     }
     dynamic += getattr_objs.iter().filter(|o| bound.contains(*o)).count();
@@ -4077,7 +4085,10 @@ fn parse_go_mod_info(text: &str) -> Option<GoModInfo> {
             continue;
         }
     }
-    module.map(|m| GoModInfo { module: m, requires })
+    module.map(|m| GoModInfo {
+        module: m,
+        requires,
+    })
 }
 
 /// Strip a trailing `//` comment without touching `//` inside string
@@ -4294,16 +4305,10 @@ fn go_file_refs(text: &str) -> GoRefs {
                         }
                     }
                 }
-            } else if let Some(inc) = c
-                .strip_prefix("#include")
-                .map(str::trim)
-            {
+            } else if let Some(inc) = c.strip_prefix("#include").map(str::trim) {
                 // Only quoted includes are project-local files;
                 // <...> are system headers.
-                if let Some(inner) = inc
-                    .strip_prefix('"')
-                    .and_then(|s| s.strip_suffix('"'))
-                {
+                if let Some(inner) = inc.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
                     out.cgo_includes.push(inner.to_string());
                 }
             }
@@ -4315,10 +4320,7 @@ fn go_file_refs(text: &str) -> GoRefs {
 /// Resolve one import path against a file's module context.
 /// Returns the edge target node name, or None for stdlib imports
 /// (no edge - the standard library is not a dependency).
-fn go_import_target(
-    path: &str,
-    module: Option<&GoModInfo>,
-) -> Option<String> {
+fn go_import_target(path: &str, module: Option<&GoModInfo>) -> Option<String> {
     let Some(mi) = module else {
         // No go.mod in scope: still record the declared import as a
         // bare node (version unknowable), unless it is clearly
@@ -4393,8 +4395,8 @@ fn scan_go_impl(root: &Path) -> Result<ScanOutput> {
     let extracted = files
         .par_iter()
         .map(|(rel, abs)| {
-            let bytes = fs::read(abs)
-                .map_err(|e| Error::Usage(format!("{}: {e}", abs.display())))?;
+            let bytes =
+                fs::read(abs).map_err(|e| Error::Usage(format!("{}: {e}", abs.display())))?;
             let text = String::from_utf8_lossy(&bytes).into_owned();
             Ok((rel.clone(), go_file_refs(&text)))
         })
@@ -4477,10 +4479,7 @@ fn scan_go_impl(root: &Path) -> Result<ScanOutput> {
 
 /// Directory (root-relative) of the go.mod governing `rel`, found by
 /// walking ancestors - mirrors the module lookup in `scan_go_impl`.
-fn mod_dir_of<'a>(
-    rel: &str,
-    mod_by_dir: &'a BTreeMap<String, GoModInfo>,
-) -> Option<String> {
+fn mod_dir_of<'a>(rel: &str, mod_by_dir: &'a BTreeMap<String, GoModInfo>) -> Option<String> {
     let mut dir = parent_rel(rel).to_string();
     loop {
         if mod_by_dir.contains_key(&dir) {
@@ -4573,13 +4572,19 @@ fn scan_python_impl(
                 .map_err(|e| Error::Usage(format!("{}: {e}", abs.display())))?;
             let tp = std::time::Instant::now();
             let tree = parse_ts(&text, tree_sitter_python::LANGUAGE.into());
-            parse_ns.fetch_add(tp.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+            parse_ns.fetch_add(
+                tp.elapsed().as_nanos() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             let tr = std::time::Instant::now();
             let (refs, had_error, dynamic, env_cfg, native_dyn) = match &tree {
                 Some(t) => py_import_refs(t, &text),
                 None => (Vec::new(), true, 0, 0, 0),
             };
-            refs_ns.fetch_add(tr.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
+            refs_ns.fetch_add(
+                tr.elapsed().as_nanos() as u64,
+                std::sync::atomic::Ordering::Relaxed,
+            );
             Ok(PyExtract {
                 rel: rel.clone(),
                 refs,

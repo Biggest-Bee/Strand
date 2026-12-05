@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use rayon::prelude::*;
-use tree_sitter::{Node, Tree};
 use tree_sitter::StreamingIterator;
+use tree_sitter::{Node, Tree};
 
 /// One Rust file's parsed view.
 pub struct RsFile {
@@ -117,10 +117,7 @@ pub fn analyze_files(files: &[(String, PathBuf)]) -> Vec<(String, Option<RsFile>
 /// `_type` node -> short type name for impl/receiver tracking.
 pub fn type_name_rs(node: Node, text: &str) -> Option<String> {
     match node.kind() {
-        "type_identifier" => node
-            .utf8_text(text.as_bytes())
-            .ok()
-            .map(str::to_string),
+        "type_identifier" => node.utf8_text(text.as_bytes()).ok().map(str::to_string),
         "scoped_type_identifier" | "scoped_identifier" => node
             .child_by_field_name("name")
             .and_then(|n| n.utf8_text(text.as_bytes()).ok())
@@ -195,9 +192,16 @@ fn collect_top(
                 }
             }
             // Items whose children can't contain functions we model.
-            "trait_item" | "struct_item" | "enum_item" | "union_item"
-            | "type_item" | "const_item" | "static_item" | "extern_crate_declaration"
-            | "foreign_mod_item" | "macro_definition" => {}
+            "trait_item"
+            | "struct_item"
+            | "enum_item"
+            | "union_item"
+            | "type_item"
+            | "const_item"
+            | "static_item"
+            | "extern_crate_declaration"
+            | "foreign_mod_item"
+            | "macro_definition" => {}
             _ => {
                 // declaration_list / source_file wrappers: recurse.
                 if matches!(ch.kind(), "declaration_list" | "source_file" | "block") {
@@ -358,10 +362,7 @@ fn collect_use_list(node: Node, prefix: &str, text: &str, imports: &mut HashMap<
                         imports.insert(local.to_string(), prefix.to_string());
                     }
                 } else {
-                    imports.insert(
-                        name.to_string(),
-                        join_path(prefix, name),
-                    );
+                    imports.insert(name.to_string(), join_path(prefix, name));
                 }
             }
             _ => {}
@@ -374,9 +375,7 @@ fn collect_use_list(node: Node, prefix: &str, text: &str, imports: &mut HashMap<
 fn path_text(node: Node, text: &str) -> String {
     match node.kind() {
         "identifier" | "self" | "super" | "crate" => {
-            node.utf8_text(text.as_bytes())
-                .unwrap_or("")
-                .to_string()
+            node.utf8_text(text.as_bytes()).unwrap_or("").to_string()
         }
         "scoped_identifier" => {
             let path = node.child_by_field_name("path");
@@ -391,16 +390,10 @@ fn path_text(node: Node, text: &str) -> String {
                         format!("{p}::{n}")
                     }
                 }
-                _ => node
-                    .utf8_text(text.as_bytes())
-                    .unwrap_or("")
-                    .to_string(),
+                _ => node.utf8_text(text.as_bytes()).unwrap_or("").to_string(),
             }
         }
-        _ => node
-            .utf8_text(text.as_bytes())
-            .unwrap_or("")
-            .to_string(),
+        _ => node.utf8_text(text.as_bytes()).unwrap_or("").to_string(),
     }
 }
 
@@ -417,10 +410,7 @@ fn join_path(prefix: &str, path: &str) -> String {
 /// Enclosing function of a node -> (qualname, info). Methods and
 /// nested-fn items both resolve through the file's funcs map by
 /// byte range.
-pub fn enclosing_func<'t>(
-    node: Node<'t>,
-    f: &'t RsFile,
-) -> Option<(String, RsFuncInfo)> {
+pub fn enclosing_func<'t>(node: Node<'t>, f: &'t RsFile) -> Option<(String, RsFuncInfo)> {
     let mut anc = node.parent();
     while let Some(n) = anc {
         if n.kind() == "function_item" {
@@ -496,26 +486,25 @@ fn let_decl_type(node: Node, f: &RsFile) -> Option<String> {
             }
             None
         }
-        "parenthesized_expression" | "try_expression" | "await_expression" => {
-            v.children(&mut v.walk())
-                .find(|k| k.is_named())
-                .and_then(|inner| {
-                    if inner.kind() == "call_expression" {
-                        let func = inner.child_by_field_name("function")?;
-                        let dotted = path_text(func, text);
-                        for suffix in ["::new", "::default"] {
-                            if let Some(t) = dotted.strip_suffix(suffix) {
-                                if !t.is_empty() {
-                                    return Some(t.to_string());
-                                }
+        "parenthesized_expression" | "try_expression" | "await_expression" => v
+            .children(&mut v.walk())
+            .find(|k| k.is_named())
+            .and_then(|inner| {
+                if inner.kind() == "call_expression" {
+                    let func = inner.child_by_field_name("function")?;
+                    let dotted = path_text(func, text);
+                    for suffix in ["::new", "::default"] {
+                        if let Some(t) = dotted.strip_suffix(suffix) {
+                            if !t.is_empty() {
+                                return Some(t.to_string());
                             }
                         }
-                        None
-                    } else {
-                        None
                     }
-                })
-        }
+                    None
+                } else {
+                    None
+                }
+            }),
         _ => None,
     }
 }

@@ -5,8 +5,8 @@
 pub mod analyze;
 pub mod callgraph;
 pub mod facts;
-pub mod facts_js;
 pub mod facts_go;
+pub mod facts_js;
 pub mod facts_rs;
 pub mod go_deep;
 pub mod ipa;

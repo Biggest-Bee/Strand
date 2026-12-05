@@ -190,8 +190,7 @@ pub fn analyze_function<'a>(
     };
     // Seed with module globals (Python: functions read module scope);
     // params/locals shadow via insert.
-    let mut env: HashMap<String, VarState> =
-        globals.cloned().unwrap_or_default();
+    let mut env: HashMap<String, VarState> = globals.cloned().unwrap_or_default();
     for (i, group) in params.iter().enumerate() {
         for p in group {
             env.insert(
@@ -269,8 +268,7 @@ fn may_fall_off(node: Node) -> bool {
         // return/raise exit the function; break/continue exit the
         // current suite iteration - none fall through to the next
         // statement in the same block.
-        "return_statement" | "raise_statement" | "break_statement"
-        | "continue_statement" => false,
+        "return_statement" | "raise_statement" | "break_statement" | "continue_statement" => false,
         "block" | "suite" | "module" => {
             let mut c = node.walk();
             match node.children(&mut c).last() {
@@ -469,8 +467,7 @@ fn null_checks(cond: Node, ctx: &Ctx, env: &HashMap<String, VarState>) -> Narrow
                 .filter(|k| !k.is_named())
                 .filter_map(|k| k.utf8_text(text.as_bytes()).ok())
                 .collect::<String>();
-            let operands: Vec<Node> =
-                kids.iter().copied().filter(|k| k.is_named()).collect();
+            let operands: Vec<Node> = kids.iter().copied().filter(|k| k.is_named()).collect();
             if operands.len() == 2 {
                 let (lt, lf) = null_checks(operands[0], ctx, env);
                 let (rt, rf) = null_checks(operands[1], ctx, env);
@@ -559,7 +556,11 @@ fn leaf_null_check(cond: Node, ctx: &Ctx, env: &HashMap<String, VarState>) -> Na
 
 fn walk_stmt(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) {
     if std::env::var("SD_DEBUG").is_ok() && ctx.qualname == "main" {
-        eprintln!("[dbg] stmt kind={} text={:?}", node.kind(), &ctx.f.text[node.start_byte()..node.end_byte().min(node.start_byte()+40)]);
+        eprintln!(
+            "[dbg] stmt kind={} text={:?}",
+            node.kind(),
+            &ctx.f.text[node.start_byte()..node.end_byte().min(node.start_byte() + 40)]
+        );
     }
     match node.kind() {
         "expression_statement" => {
@@ -571,9 +572,7 @@ fn walk_stmt(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) {
                 // This grammar wraps assignments in
                 // expression_statement - dispatch them properly.
                 match ch.kind() {
-                    "assignment" | "augmented_assignment" => {
-                        walk_assign(ch, ctx, env)
-                    }
+                    "assignment" | "augmented_assignment" => walk_assign(ch, ctx, env),
                     _ => {
                         eval_expr(ch, ctx, env);
                     }
@@ -658,11 +657,7 @@ fn walk_stmt(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) {
                 .flat_map(|(narrows, _, _)| narrows.1.iter().cloned())
                 .collect();
             for (narrows, suite, is_else) in &clauses {
-                let narrow: &[(String, bool)] = if *is_else {
-                    &else_narrow
-                } else {
-                    &narrows.0
-                };
+                let narrow: &[(String, bool)] = if *is_else { &else_narrow } else { &narrows.0 };
                 walk_branch_narrow(*suite, ctx, env, narrow);
             }
             // Guard-clause narrowing past the if: a terminal then-branch
@@ -764,7 +759,9 @@ fn walk_stmt(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) {
                         }
                     }
                     "block" => walk_branch(ch, ctx, env),
-                    _ => { eval_expr(ch, ctx, env); },
+                    _ => {
+                        eval_expr(ch, ctx, env);
+                    }
                 }
             }
             for v in released_here {
@@ -800,7 +797,9 @@ fn walk_stmt(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) {
                             }
                         }
                     }
-                    _ => { eval_expr(ch, ctx, env); },
+                    _ => {
+                        eval_expr(ch, ctx, env);
+                    }
                 }
             }
         }
@@ -858,8 +857,8 @@ fn walk_stmt(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) {
             }
         }
         "function_definition" | "class_definition" | "lambda" => {}
-        "global_statement" | "nonlocal_statement" | "pass" | "break"
-        | "continue" | "delete_statement" => {}
+        "global_statement" | "nonlocal_statement" | "pass" | "break" | "continue"
+        | "delete_statement" => {}
         _ => {
             let mut c = node.walk();
             for ch in node.children(&mut c) {
@@ -881,9 +880,10 @@ fn handle_with_item(
     let mut c = wi.walk();
     let kids: Vec<Node> = wi.children(&mut c).collect();
     let value = kids.iter().find(|k| k.is_named()).copied();
-    let alias = kids.last().copied().filter(|k| {
-        k.is_named() && Some(*k) != value
-    });
+    let alias = kids
+        .last()
+        .copied()
+        .filter(|k| k.is_named() && Some(*k) != value);
     let Some(val) = value else { return };
     let vv = eval_expr(val, ctx, env);
     if let Some(a) = alias {
@@ -906,7 +906,9 @@ fn walk_assign(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) {
         node.child_by_field_name("right")
     });
     let lhs = node.child_by_field_name("left");
-    let (Some(l), Some(r)) = (lhs, rhs) else { return };
+    let (Some(l), Some(r)) = (lhs, rhs) else {
+        return;
+    };
     let rv = eval_expr(r, ctx, env);
     assign_target(l, rv.state, rv.source_label, ctx, env, node);
 }
@@ -944,7 +946,9 @@ fn assign_target(
 ) {
     match target.kind() {
         "identifier" => {
-            let Ok(name) = target.utf8_text(ctx.f.text.as_bytes()) else { return };
+            let Ok(name) = target.utf8_text(ctx.f.text.as_bytes()) else {
+                return;
+            };
             let mut st = state.clone();
             if st.taint.is_none() {
                 st.taint = source_label;
@@ -952,7 +956,8 @@ fn assign_target(
             // Resource acquisition tracking.
             if let Some(kind) = resource_kind_of(assign_node, ctx) {
                 st.resource = Some(kind.clone());
-                ctx.acquired.push((name.to_string(), kind, line_of(assign_node)));
+                ctx.acquired
+                    .push((name.to_string(), kind, line_of(assign_node)));
             }
             // Explicit release calls handled in eval; nothing here.
             if std::env::var("SD_DEBUG").is_ok() {
@@ -967,13 +972,8 @@ fn assign_target(
             if let Some(rhs) = assign_node.child_by_field_name("right") {
                 if matches!(rhs.kind(), "tuple" | "list") {
                     let mut rc = rhs.walk();
-                    let elems: Vec<Node> = rhs
-                        .children(&mut rc)
-                        .filter(|k| k.is_named())
-                        .collect();
-                    if !elems.is_empty()
-                        && elems.iter().all(|e| expr_is_side_effect_free(*e))
-                    {
+                    let elems: Vec<Node> = rhs.children(&mut rc).filter(|k| k.is_named()).collect();
+                    if !elems.is_empty() && elems.iter().all(|e| expr_is_side_effect_free(*e)) {
                         for (i, e) in elems.iter().enumerate() {
                             let v = eval_expr(*e, ctx, env);
                             let mut est = v.state.clone();
@@ -994,17 +994,12 @@ fn assign_target(
             // with side-effect-free elements, distribute per-element
             // states; else all targets get the joined state.
             let mut c = target.walk();
-            let elems: Vec<Node> = target
-                .children(&mut c)
-                .filter(|k| k.is_named())
-                .collect();
+            let elems: Vec<Node> = target.children(&mut c).filter(|k| k.is_named()).collect();
             if let Some(rhs) = assign_node.child_by_field_name("right") {
                 if matches!(rhs.kind(), "tuple" | "list") {
                     let mut rc = rhs.walk();
-                    let relems: Vec<Node> = rhs
-                        .children(&mut rc)
-                        .filter(|k| k.is_named())
-                        .collect();
+                    let relems: Vec<Node> =
+                        rhs.children(&mut rc).filter(|k| k.is_named()).collect();
                     if relems.len() == elems.len()
                         && relems.iter().all(|e| expr_is_side_effect_free(*e))
                     {
@@ -1024,7 +1019,14 @@ fn assign_target(
                 }
             }
             for e in elems {
-                assign_target(e, state.clone(), source_label.clone(), ctx, env, assign_node);
+                assign_target(
+                    e,
+                    state.clone(),
+                    source_label.clone(),
+                    ctx,
+                    env,
+                    assign_node,
+                );
             }
         }
         "attribute" | "subscript" => {
@@ -1153,7 +1155,10 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
             if node.kind() == "none" {
                 st.is_none = true;
             }
-            ExprVal { state: st, source_label: None }
+            ExprVal {
+                state: st,
+                source_label: None,
+            }
         }
         "identifier" => {
             let name = node.utf8_text(text.as_bytes()).unwrap_or("");
@@ -1187,7 +1192,11 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
                 let bv = eval_expr(b, ctx, env);
                 st = bv.state;
                 if std::env::var("SD_DEBUG").is_ok() {
-                    eprintln!("[dbg]   attr/sub {} none={}", node.utf8_text(text.as_bytes()).unwrap_or("?"), st.is_none);
+                    eprintln!(
+                        "[dbg]   attr/sub {} none={}",
+                        node.utf8_text(text.as_bytes()).unwrap_or("?"),
+                        st.is_none
+                    );
                 }
                 // Attribute access on possibly-None -> NullDeref.
                 if st.is_none {
@@ -1206,10 +1215,9 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
             // `x[i]` falls back to the container state `x` when no
             // per-index entry exists.
             if let Some(key) = expr_key(node, ctx, env) {
-                let prev = env.get(&key).or_else(|| {
-                    key.split_once('[')
-                        .and_then(|(b, _)| env.get(b))
-                });
+                let prev = env
+                    .get(&key)
+                    .or_else(|| key.split_once('[').and_then(|(b, _)| env.get(b)));
                 if std::env::var("SD_DEBUG").is_ok() {
                     eprintln!("[dbg]   key={key} prev_none={:?}", prev.map(|p| p.is_none));
                 }
@@ -1228,7 +1236,10 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
                     }
                 }
             }
-            ExprVal { state: st, source_label: None }
+            ExprVal {
+                state: st,
+                source_label: None,
+            }
         }
         "call" => eval_call(node, ctx, env),
         "binary_operator" => {
@@ -1245,7 +1256,10 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
                     }
                 }
             }
-            ExprVal { state: st, source_label: label }
+            ExprVal {
+                state: st,
+                source_label: label,
+            }
         }
         "comparison_operator" => {
             let mut st = VarState::default();
@@ -1256,7 +1270,10 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
                     st.join(&v.state);
                 }
             }
-            ExprVal { state: st, source_label: None }
+            ExprVal {
+                state: st,
+                source_label: None,
+            }
         }
         "boolean_operator" => {
             // `a and b` / `a or b`: the right operand only evaluates
@@ -1265,8 +1282,7 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
             let text2 = ctx.f.text.as_str();
             let mut c = node.walk();
             let kids: Vec<Node> = node.children(&mut c).collect();
-            let operands: Vec<Node> =
-                kids.iter().copied().filter(|k| k.is_named()).collect();
+            let operands: Vec<Node> = kids.iter().copied().filter(|k| k.is_named()).collect();
             let optext = kids
                 .iter()
                 .filter(|k| !k.is_named())
@@ -1300,7 +1316,10 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
                 if optext.trim() == "or" {
                     st.is_none = rv.state.is_none;
                 }
-                return ExprVal { state: st, source_label: None };
+                return ExprVal {
+                    state: st,
+                    source_label: None,
+                };
             }
             // Fallback: join all operand states.
             let mut st = VarState::default();
@@ -1311,7 +1330,10 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
                     st.join(&v.state);
                 }
             }
-            ExprVal { state: st, source_label: None }
+            ExprVal {
+                state: st,
+                source_label: None,
+            }
         }
         "conditional_expression" => {
             let mut st = VarState::default();
@@ -1326,7 +1348,10 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
                     }
                 }
             }
-            ExprVal { state: st, source_label: label }
+            ExprVal {
+                state: st,
+                source_label: label,
+            }
         }
         "list" | "tuple" | "set" | "dictionary" | "concatenated_string" => {
             let mut st = VarState::default();
@@ -1344,7 +1369,10 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
             // A container is never None itself; element nullness is
             // tracked per-index via `name[i]` env keys instead.
             st.is_none = false;
-            ExprVal { state: st, source_label: label }
+            ExprVal {
+                state: st,
+                source_label: label,
+            }
         }
         "parenthesized_expression" | "await" => {
             let inner = {
@@ -1369,7 +1397,10 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
                     st.join(&v.state);
                 }
             }
-            ExprVal { state: st, source_label: None }
+            ExprVal {
+                state: st,
+                source_label: None,
+            }
         }
         "named_expression" => {
             // walrus: eval value, assign to target.
@@ -1399,7 +1430,10 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
                     }
                 }
             }
-            ExprVal { state: st, source_label: label }
+            ExprVal {
+                state: st,
+                source_label: label,
+            }
         }
     }
 }
@@ -1408,7 +1442,11 @@ fn eval_expr(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
 fn source_label_of(node: Node, ctx: &Ctx) -> Option<String> {
     let dotted = dotted_expr(node, ctx)?;
     if std::env::var("SD_DEBUG").is_ok() {
-        eprintln!("[dbg] source? {} -> kind {:?}", dotted, ctx.model.source_kind(&dotted));
+        eprintln!(
+            "[dbg] source? {} -> kind {:?}",
+            dotted,
+            ctx.model.source_kind(&dotted)
+        );
     }
     let kind = ctx.model.source_kind(&dotted)?;
     Some(format!("src:{:?}", kind))
@@ -1437,17 +1475,12 @@ fn eval_call(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
     // Resource args may transfer ownership to the callee.
     if let Some(arglist) = node.child_by_field_name("arguments") {
         let mut ac = arglist.walk();
-        let arg_nodes: Vec<Node> = arglist
-            .children(&mut ac)
-            .filter(|k| k.is_named())
-            .collect();
+        let arg_nodes: Vec<Node> = arglist.children(&mut ac).filter(|k| k.is_named()).collect();
         for an in arg_nodes {
             // unwrap keyword_argument / starred to the value expr
             let val = if an.kind() == "keyword_argument" {
                 let mut vc = an.walk();
-                an.children(&mut vc)
-                    .filter(|k| k.is_named())
-                    .last()
+                an.children(&mut vc).filter(|k| k.is_named()).last()
             } else {
                 Some(an)
             };
@@ -1536,11 +1569,20 @@ fn eval_call(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
     if let Some((cm, cf)) = resolve_callee(node, ctx) {
         let key = (cm.clone(), cf.clone());
         if std::env::var("SD_DEBUG").is_ok() {
-            eprintln!("[dbg] {}:{} call -> {:?} summary={}", ctx.f.rel, ctx.qualname, key, ctx.summaries.contains_key(&key));
+            eprintln!(
+                "[dbg] {}:{} call -> {:?} summary={}",
+                ctx.f.rel,
+                ctx.qualname,
+                key,
+                ctx.summaries.contains_key(&key)
+            );
         }
         if let Some(sum) = ctx.summaries.get(&key) {
             if std::env::var("SD_DEBUG").is_ok() {
-                eprintln!("[dbg]   sum {:?} may_none={} ret_taint={:?}", key, sum.may_return_none, sum.returns_tainted);
+                eprintln!(
+                    "[dbg]   sum {:?} may_none={} ret_taint={:?}",
+                    key, sum.may_return_none, sum.returns_tainted
+                );
             }
             apply_summary(node, ctx, env, &args, sum, &format!("{cm}.{cf}"));
         } else {
@@ -1591,13 +1633,7 @@ fn eval_call(node: Node, ctx: &mut Ctx, env: &mut HashMap<String, VarState>) -> 
 }
 
 /// Tainted arg reached a sink: concrete finding or param flow.
-fn handle_sink_taint(
-    ctx: &mut Ctx,
-    class: SinkKind,
-    label: String,
-    sink_name: &str,
-    node: Node,
-) {
+fn handle_sink_taint(ctx: &mut Ctx, class: SinkKind, label: String, sink_name: &str, node: Node) {
     if let Some(param_part) = label.strip_prefix("param:") {
         if let Ok(idx) = param_part.parse::<usize>() {
             let ps = PendingSink {
@@ -1691,17 +1727,11 @@ fn resolve_callee(node: Node, ctx: &Ctx) -> Option<(String, String)> {
                 }
             }
             // Class instantiation `C()` -> `C.__init__` / `C.__new__`.
-            if let Some((m, class)) =
-                crate::ipa::py_name_ctor_target(name, ctx.f, &ctx.rbind)
-            {
+            if let Some((m, class)) = crate::ipa::py_name_ctor_target(name, ctx.f, &ctx.rbind) {
                 for dunder in ["__init__", "__new__"] {
                     let qual = format!("{class}.{dunder}");
                     let known = if m == ctx.f.module {
-                        ctx.f
-                            .funcs
-                            .values()
-                            .flatten()
-                            .any(|i| i.qualname == qual)
+                        ctx.f.funcs.values().flatten().any(|i| i.qualname == qual)
                     } else {
                         // Imported module: optimistic, like module
                         // attribute calls - a missing summary degrades
@@ -1741,17 +1771,10 @@ fn resolve_callee(node: Node, ctx: &Ctx) -> Option<(String, String)> {
             // `f().m()` - inner call's callee return class.
             if obj.kind() == "call" {
                 if let Some((m0, q0)) = resolve_callee(obj, ctx) {
-                    if let Some((m, class)) = ctx
-                        .ret_classes
-                        .and_then(|r| r.get(&(m0, q0)))
-                    {
+                    if let Some((m, class)) = ctx.ret_classes.and_then(|r| r.get(&(m0, q0))) {
                         let qual = format!("{class}.{fname}");
                         let known = if *m == ctx.f.module {
-                            ctx.f
-                                .funcs
-                                .values()
-                                .flatten()
-                                .any(|i| i.qualname == qual)
+                            ctx.f.funcs.values().flatten().any(|i| i.qualname == qual)
                         } else {
                             true
                         };
@@ -1765,22 +1788,16 @@ fn resolve_callee(node: Node, ctx: &Ctx) -> Option<(String, String)> {
             // `self.x.m()` where an enclosing scope binds the
             // receiver via `r = C()` / `self.x = C()`.
             let recv_key = match obj.kind() {
-                "identifier" => obj
-                    .utf8_text(text.as_bytes())
-                    .ok()
-                    .map(|s| s.to_string()),
+                "identifier" => obj.utf8_text(text.as_bytes()).ok().map(|s| s.to_string()),
                 "attribute" | "subscript" => crate::ipa::py_dotted(obj, text),
                 _ => None,
             };
             if let Some(key) = recv_key {
-                if let Some((m, class)) = crate::ipa::py_ctor_seed_at(node, ctx.f, &key, ctx.extra) {
+                if let Some((m, class)) = crate::ipa::py_ctor_seed_at(node, ctx.f, &key, ctx.extra)
+                {
                     let qual = format!("{class}.{fname}");
                     let known = if m == ctx.f.module {
-                        ctx.f
-                            .funcs
-                            .values()
-                            .flatten()
-                            .any(|i| i.qualname == qual)
+                        ctx.f.funcs.values().flatten().any(|i| i.qualname == qual)
                     } else {
                         true
                     };
@@ -1887,12 +1904,7 @@ fn apply_summary(
 
 /// Unresolvable/unknown callee: taint propagates arg->result
 /// conservatively; flag touches_unknown.
-fn unknown_call_result(
-    args: &[ExprVal],
-    result: &mut ExprVal,
-    ctx: &mut Ctx,
-    dotted: &str,
-) {
+fn unknown_call_result(args: &[ExprVal], result: &mut ExprVal, ctx: &mut Ctx, dotted: &str) {
     ctx.touches_unknown = true;
     for av in args {
         if av.state.taint.is_some() {

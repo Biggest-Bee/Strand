@@ -193,10 +193,7 @@ pub fn tarjan_scc(nodes: &HashSet<NodeId>, adj: &HashMap<NodeId, Vec<NodeId>>) -
 /// topo order already (sinks first) for this formulation - but we
 /// verify by sorting on a computed finish order. Safer: build cond
 /// graph and Kahn it.
-pub fn order_sccs(
-    sccs: Vec<Vec<NodeId>>,
-    adj: &HashMap<NodeId, Vec<NodeId>>,
-) -> Vec<Vec<NodeId>> {
+pub fn order_sccs(sccs: Vec<Vec<NodeId>>, adj: &HashMap<NodeId, Vec<NodeId>>) -> Vec<Vec<NodeId>> {
     // Map node -> scc index.
     let mut comp_of: HashMap<NodeId, usize> = HashMap::new();
     for (i, scc) in sccs.iter().enumerate() {
@@ -296,8 +293,7 @@ fn seed_class_of(
 /// lambdas and classes excluded).
 fn return_exprs(fnode: Node) -> Vec<Node> {
     let mut out = Vec::new();
-    let mut stack: Vec<Node> =
-        fnode.children(&mut fnode.walk()).collect();
+    let mut stack: Vec<Node> = fnode.children(&mut fnode.walk()).collect();
     while let Some(n) = stack.pop() {
         match n.kind() {
             "function_definition" | "lambda" | "class_definition" => {}
@@ -343,7 +339,9 @@ fn return_classes(
             continue;
         }
         let f = &parsed[fr.file_idx];
-        let Some(fnode) = func_node(f, fr) else { continue };
+        let Some(fnode) = func_node(f, fr) else {
+            continue;
+        };
         let exprs = return_exprs(fnode);
         if exprs.is_empty() {
             continue;
@@ -392,12 +390,15 @@ fn infer_seeds(
     let ret_cls = return_classes(parsed, funcs, prev);
 
     // (file_idx, scope_key, var) -> candidate classes.
-    let mut votes: HashMap<(usize, u32, String), HashSet<(String, String)>> =
-        HashMap::new();
+    let mut votes: HashMap<(usize, u32, String), HashSet<(String, String)>> = HashMap::new();
 
     for site in &cg.sites {
-        let Some(cfr) = funcs.get(&site.caller) else { continue };
-        let Some(tfr) = funcs.get(&site.callee) else { continue };
+        let Some(cfr) = funcs.get(&site.caller) else {
+            continue;
+        };
+        let Some(tfr) = funcs.get(&site.callee) else {
+            continue;
+        };
         let cfi = cfr.file_idx;
         let cf = &parsed[cfi];
         let Some(call) = cf
@@ -411,8 +412,7 @@ fn infer_seeds(
             continue;
         }
         let tf = &parsed[tfr.file_idx];
-        let tscope =
-            tfr.range.map(|r| r.0 as u32).unwrap_or(u32::MAX);
+        let tscope = tfr.range.map(|r| r.0 as u32).unwrap_or(u32::MAX);
         let cscope = scope_key_at(call);
         let cslice = prev.get(&cfi);
 
@@ -423,12 +423,8 @@ fn infer_seeds(
             while let Some(n) = stack.pop() {
                 if n.kind() == "parameters" {
                     let mut cur = n.walk();
-                    if n
-                        .children(&mut cur)
-                        .any(|c| {
-                            c.kind().contains("splat")
-                                || matches!(c.kind(), "/" | "*")
-                        })
+                    if n.children(&mut cur)
+                        .any(|c| c.kind().contains("splat") || matches!(c.kind(), "/" | "*"))
                     {
                         return true;
                     }
@@ -441,8 +437,7 @@ fn infer_seeds(
         let Some(argn) = call.child_by_field_name("arguments") else {
             continue;
         };
-        let kids: Vec<Node> =
-            argn.named_children(&mut argn.walk()).collect();
+        let kids: Vec<Node> = argn.named_children(&mut argn.walk()).collect();
         if kids.iter().any(|k| k.kind().contains("splat")) {
             continue;
         }
@@ -576,8 +571,7 @@ pub fn solve(parsed: &[PyFile], model: &Model) -> SolveOutput {
             Some((r.file_idx, analysis.env))
         })
         .collect();
-    let file_globals: HashMap<usize, HashMap<String, VarState>> =
-        module_envs.into_iter().collect();
+    let file_globals: HashMap<usize, HashMap<String, VarState>> = module_envs.into_iter().collect();
 
     let mut summaries: HashMap<NodeId, Summary> = HashMap::new();
     let mut findings_dedup: HashMap<(SinkKindKey, String, u32, String, String), Finding> =
@@ -593,9 +587,9 @@ pub fn solve(parsed: &[PyFile], model: &Model) -> SolveOutput {
 
     for scc in &ordered {
         let cyclic = scc.len() > 1
-            || scc.iter().any(|n| {
-                adj.get(n).is_some_and(|v| v.contains(n))
-            });
+            || scc
+                .iter()
+                .any(|n| adj.get(n).is_some_and(|v| v.contains(n)));
         if cyclic {
             stats.cyclic_sccs += 1;
         }
@@ -604,9 +598,13 @@ pub fn solve(parsed: &[PyFile], model: &Model) -> SolveOutput {
         for iter in 0..max_iters {
             let mut changed = false;
             for node in scc {
-                let Some(fref) = funcs.get(node) else { continue };
+                let Some(fref) = funcs.get(node) else {
+                    continue;
+                };
                 let f = &parsed[fref.file_idx];
-                let Some(fnode) = func_node(f, fref) else { continue };
+                let Some(fnode) = func_node(f, fref) else {
+                    continue;
+                };
                 let globals = if fref.qualname == "<module>" {
                     None
                 } else {
@@ -655,8 +653,12 @@ pub fn solve(parsed: &[PyFile], model: &Model) -> SolveOutput {
 
     let mut findings: Vec<Finding> = findings_dedup.into_values().collect();
     findings.sort_by(|a, b| {
-        (&a.file, a.line, format!("{:?}", a.class), &a.sink)
-            .cmp(&(&b.file, b.line, format!("{:?}", b.class), &b.sink))
+        (&a.file, a.line, format!("{:?}", a.class), &a.sink).cmp(&(
+            &b.file,
+            b.line,
+            format!("{:?}", b.class),
+            &b.sink,
+        ))
     });
     stats.findings = findings.len();
 
@@ -727,8 +729,9 @@ def main():
 "#,
         )]);
         assert!(
-            out.findings.iter().any(|f| f.class == SinkKind::Shell
-                && f.source.contains("Env")),
+            out.findings
+                .iter()
+                .any(|f| f.class == SinkKind::Shell && f.source.contains("Env")),
             "keyword-only cmd should resolve via keyword arg: {:?}",
             out.findings
         );
@@ -867,8 +870,9 @@ def main():
 "#,
         )]);
         assert!(
-            !out.findings.iter().any(|f| f.class == SinkKind::Shell
-                && f.source.contains("Env")),
+            !out.findings
+                .iter()
+                .any(|f| f.class == SinkKind::Shell && f.source.contains("Env")),
             "disagreement must not guess a class: {:?}",
             out.findings
         );
@@ -973,8 +977,9 @@ def main():
 "#,
         )]);
         assert!(
-            out.findings.iter().any(|f| f.class == SinkKind::Shell
-                && f.source.contains("Env")),
+            out.findings
+                .iter()
+                .any(|f| f.class == SinkKind::Shell && f.source.contains("Env")),
             "staticmethod arg should bind param 0: {:?}",
             out.findings
         );
@@ -982,10 +987,7 @@ def main():
 
     #[test]
     fn taint_argv_to_eval() {
-        let out = run(&[(
-            "app.py",
-            "import sys\ndef main():\n    eval(sys.argv[1])\n",
-        )]);
+        let out = run(&[("app.py", "import sys\ndef main():\n    eval(sys.argv[1])\n")]);
         assert!(out.findings.iter().any(|f| f.class == SinkKind::CodeExec));
     }
 
@@ -996,7 +998,10 @@ def main():
             "def maybe():\n    return None\n\ndef f():\n    x = maybe()\n    if x is None:\n        return\n    x.bit_length()\n",
         )]);
         assert!(
-            !guarded.findings.iter().any(|f| f.class == SinkKind::NullDeref),
+            !guarded
+                .findings
+                .iter()
+                .any(|f| f.class == SinkKind::NullDeref),
             "guarded deref should not flag: {:?}",
             guarded.findings
         );
@@ -1004,7 +1009,10 @@ def main():
             "t.py",
             "def maybe():\n    return None\n\ndef f():\n    x = maybe()\n    x.bit_length()\n",
         )]);
-        assert!(unguarded.findings.iter().any(|f| f.class == SinkKind::NullDeref));
+        assert!(unguarded
+            .findings
+            .iter()
+            .any(|f| f.class == SinkKind::NullDeref));
     }
 
     #[test]
@@ -1078,7 +1086,12 @@ def gen():
             .iter()
             .filter(|f| f.class == SinkKind::Leak)
             .collect();
-        assert_eq!(leaks.len(), 1, "only leaker should flag: {:?}", out.findings);
+        assert_eq!(
+            leaks.len(),
+            1,
+            "only leaker should flag: {:?}",
+            out.findings
+        );
         assert!(leaks[0].func.contains("leaker"));
     }
 
@@ -1125,10 +1138,7 @@ def main():
 
     #[test]
     fn module_globals_visible_in_functions() {
-        let out = run(&[(
-            "t.py",
-            "X = None\n\ndef f():\n    X.bit_length()\n",
-        )]);
+        let out = run(&[("t.py", "X = None\n\ndef f():\n    X.bit_length()\n")]);
         assert!(out.findings.iter().any(|f| f.class == SinkKind::NullDeref));
     }
 }

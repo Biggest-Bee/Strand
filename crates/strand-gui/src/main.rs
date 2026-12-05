@@ -663,11 +663,7 @@ impl StrandApp {
                     if n_findings == 0 {
                         lines.push(row("no findings"));
                     }
-                    let status = format!(
-                        "deep scan: {} findings in {}",
-                        n_findings,
-                        dir.display()
-                    );
+                    let status = format!("deep scan: {} findings in {}", n_findings, dir.display());
                     (format!("deep scan: {}", dir.display()), lines, status)
                 }
                 Err(e) => (
@@ -2060,10 +2056,7 @@ impl eframe::App for StrandApp {
                             .color(egui::Color32::from_rgb(255, 200, 80)),
                         |ui| {
                             for w in &self.warnings {
-                                ui.colored_label(
-                                    egui::Color32::from_rgb(255, 200, 80),
-                                    w,
-                                );
+                                ui.colored_label(egui::Color32::from_rgb(255, 200, 80), w);
                             }
                         },
                     );

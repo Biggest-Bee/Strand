@@ -70,9 +70,8 @@ pub struct CtxGo<'a> {
 
 /// Builtin names that are never project functions.
 const GO_BUILTINS: &[&str] = &[
-    "append", "cap", "clear", "close", "complex", "copy", "delete",
-    "imag", "len", "make", "max", "min", "new", "panic", "print",
-    "println", "real", "recover",
+    "append", "cap", "clear", "close", "complex", "copy", "delete", "imag", "len", "make", "max",
+    "min", "new", "panic", "print", "println", "real", "recover",
 ];
 
 /// Call dotted names whose result is a known type (for `x.M()`
@@ -275,9 +274,7 @@ fn walk_stmt(node: Node, ctx: &mut CtxGo, env: &mut HashMap<String, VarState>) {
         "assignment_statement" => walk_assignment(node, ctx, env),
         "if_statement" => walk_if(node, ctx, env),
         "for_statement" => walk_for(node, ctx, env),
-        "expression_switch_statement" | "type_switch_statement" => {
-            walk_switch(node, ctx, env)
-        }
+        "expression_switch_statement" | "type_switch_statement" => walk_switch(node, ctx, env),
         "select_statement" => {
             let mut c = node.walk();
             for ch in node.children(&mut c) {
@@ -286,8 +283,7 @@ fn walk_stmt(node: Node, ctx: &mut CtxGo, env: &mut HashMap<String, VarState>) {
                 }
             }
         }
-        "communication_case" | "expression_case" | "type_case"
-        | "default_case" => {
+        "communication_case" | "expression_case" | "type_case" | "default_case" => {
             // Case bodies: children after the value/type list.
             let mut c = node.walk();
             let kids: Vec<Node> = node.children(&mut c).collect();
@@ -498,7 +494,8 @@ fn walk_var_spec(node: Node, ctx: &mut CtxGo, env: &mut HashMap<String, VarState
         }
         None => {
             // `var x T` zero value: nilable types start as nil.
-            let nilable = ty_node.is_some_and(|t| go_deep::type_nilable_pub(t, ctx.f.text.as_str()));
+            let nilable =
+                ty_node.is_some_and(|t| go_deep::type_nilable_pub(t, ctx.f.text.as_str()));
             for n in &names {
                 let key = expr_key(*n, ctx, env);
                 if let Some(k) = key {
@@ -590,7 +587,15 @@ fn assign_target(
     record_resource: bool,
 ) {
     let v = eval_expr(rhs, ctx, env);
-    assign_state(lhs, v.state.clone(), v.source_label.clone(), assign_node, ctx, env, record_resource);
+    assign_state(
+        lhs,
+        v.state.clone(),
+        v.source_label.clone(),
+        assign_node,
+        ctx,
+        env,
+        record_resource,
+    );
     // Type inference: composite literal `x := T{}` / `&T{}`,
     // known call returns `x, _ := sql.Open(...)`.
     if let Some(key) = expr_key(lhs, ctx, env) {
@@ -616,9 +621,7 @@ fn composite_type_text(node: Node, text: &str) -> Option<String> {
                 .find(|k| k.is_named() && k.kind() == "composite_literal")?
         }
         "composite_literal" => node,
-        "parenthesized_expression" => {
-            node.children(&mut node.walk()).find(|k| k.is_named())?
-        }
+        "parenthesized_expression" => node.children(&mut node.walk()).find(|k| k.is_named())?,
         _ => return None,
     };
     if n.kind() != "composite_literal" {
@@ -697,11 +700,17 @@ fn assign_state(
             }
         }
         "parenthesized_expression" => {
-            let inner = target
-                .children(&mut target.walk())
-                .find(|k| k.is_named());
+            let inner = target.children(&mut target.walk()).find(|k| k.is_named());
             if let Some(i) = inner {
-                assign_state(i, state, source_label, assign_node, ctx, env, record_resource);
+                assign_state(
+                    i,
+                    state,
+                    source_label,
+                    assign_node,
+                    ctx,
+                    env,
+                    record_resource,
+                );
             }
         }
         "expression_list" => {
@@ -710,7 +719,15 @@ fn assign_state(
             let mut c = target.walk();
             for ch in target.children(&mut c) {
                 if ch.is_named() && ch.kind() == "identifier" {
-                    assign_state(ch, state.clone(), source_label.clone(), assign_node, ctx, env, false);
+                    assign_state(
+                        ch,
+                        state.clone(),
+                        source_label.clone(),
+                        assign_node,
+                        ctx,
+                        env,
+                        false,
+                    );
                 }
             }
         }
@@ -723,17 +740,12 @@ fn assign_state(
 /// tracking sees `[]T{...}` not the list.
 fn rhs_node(node: Node) -> Option<Node> {
     let r = match node.kind() {
-        "short_var_declaration" | "assignment_statement" => {
-            node.child_by_field_name("right")
-        }
+        "short_var_declaration" | "assignment_statement" => node.child_by_field_name("right"),
         "var_spec" | "const_spec" => node.child_by_field_name("value"),
         _ => return None,
     }?;
     if r.kind() == "expression_list" {
-        let kids: Vec<Node> = r
-            .children(&mut r.walk())
-            .filter(|k| k.is_named())
-            .collect();
+        let kids: Vec<Node> = r.children(&mut r.walk()).filter(|k| k.is_named()).collect();
         return if kids.len() == 1 { Some(kids[0]) } else { None };
     }
     Some(r)
@@ -776,10 +788,7 @@ fn record_element_states(
         return;
     }
     let mut c = body.walk();
-    let elems: Vec<Node> = body
-        .children(&mut c)
-        .filter(|k| k.is_named())
-        .collect();
+    let elems: Vec<Node> = body.children(&mut c).filter(|k| k.is_named()).collect();
     // Positional elements -> name[0], name[1], ...; keyed elements
     // (struct fields / map keys) -> name.Key.
     let mut idx = 0usize;
@@ -829,11 +838,7 @@ fn record_element_states(
                     "interpreted_string_literal" | "raw_string_literal" => key_inner
                         .utf8_text(ctx.f.text.as_bytes())
                         .ok()
-                        .map(|s| {
-                            s.trim_matches('"')
-                                .trim_matches('`')
-                                .to_string()
-                        }),
+                        .map(|s| s.trim_matches('"').trim_matches('`').to_string()),
                     _ => None,
                 };
                 if let Some(key) = key {
@@ -857,9 +862,14 @@ fn expr_is_side_effect_free(node: Node) -> bool {
     while let Some(n) = stack.pop() {
         if matches!(
             n.kind(),
-            "call_expression" | "assignment_statement" | "send_statement"
-                | "go_statement" | "defer_statement" | "inc_statement"
-                | "dec_statement" | "receive_statement"
+            "call_expression"
+                | "assignment_statement"
+                | "send_statement"
+                | "go_statement"
+                | "defer_statement"
+                | "inc_statement"
+                | "dec_statement"
+                | "receive_statement"
         ) {
             return false;
         }
@@ -892,11 +902,10 @@ fn resource_kind_of(assign_node: Node, ctx: &CtxGo) -> Option<String> {
     // Full-dotted matches for unambiguous acquisitions; bare last
     // segments for method-style returns (db.Query -> rows).
     let kind = match dotted.as_str() {
-        "os.Open" | "os.Create" | "os.OpenFile" | "os.CreateTemp"
-        | "os.NewFile" | "ioutil.TempFile" | "os.Pipe" => Some("file".to_string()),
-        "net.Dial" | "net.DialTimeout" | "net.Listen" | "net.ListenTCP"
-        | "net.ListenUDP" | "net.ListenUnix" | "sql.Open" | "sql.OpenDB"
-        | "sql.Connect" => Some("conn".to_string()),
+        "os.Open" | "os.Create" | "os.OpenFile" | "os.CreateTemp" | "os.NewFile"
+        | "ioutil.TempFile" | "os.Pipe" => Some("file".to_string()),
+        "net.Dial" | "net.DialTimeout" | "net.Listen" | "net.ListenTCP" | "net.ListenUDP"
+        | "net.ListenUnix" | "sql.Open" | "sql.OpenDB" | "sql.Connect" => Some("conn".to_string()),
         _ => {
             let last = dotted.rsplit('.').next().unwrap_or(&dotted);
             match last {
@@ -1004,11 +1013,10 @@ fn expr_key_text(node: Node, text: &str) -> Option<String> {
             }
             Some(base)
         }
-        "parenthesized_expression" | "type_assertion_expression" => {
-            node.children(&mut node.walk())
-                .find(|k| k.is_named())
-                .and_then(|i| expr_key_text(i, text))
-        }
+        "parenthesized_expression" | "type_assertion_expression" => node
+            .children(&mut node.walk())
+            .find(|k| k.is_named())
+            .and_then(|i| expr_key_text(i, text)),
         _ => None,
     }
 }
@@ -1181,8 +1189,11 @@ fn eval_expr(node: Node, ctx: &mut CtxGo, env: &mut HashMap<String, VarState>) -
                 source_label: label,
             }
         }
-        "func_literal" | "function_declaration" | "method_declaration"
-        | "type_declaration" | "import_declaration" => ExprVal::default(),
+        "func_literal"
+        | "function_declaration"
+        | "method_declaration"
+        | "type_declaration"
+        | "import_declaration" => ExprVal::default(),
         "parenthesized_expression" | "receive_statement" => {
             let inner = node.children(&mut node.walk()).find(|k| k.is_named());
             match inner {
@@ -1242,10 +1253,7 @@ fn eval_call(node: Node, ctx: &mut CtxGo, env: &mut HashMap<String, VarState>) -
     // Resource args may transfer ownership to the callee.
     if let Some(arglist) = node.child_by_field_name("arguments") {
         let mut ac = arglist.walk();
-        let arg_nodes: Vec<Node> = arglist
-            .children(&mut ac)
-            .filter(|k| k.is_named())
-            .collect();
+        let arg_nodes: Vec<Node> = arglist.children(&mut ac).filter(|k| k.is_named()).collect();
         for an in arg_nodes {
             if let Some(key) = expr_key(an, ctx, env) {
                 if env.get(&key).is_some_and(|st| st.resource.is_some()) {
@@ -1633,9 +1641,7 @@ fn go_block_terminal(node: Node, text: &str) -> bool {
             let cons = node.child_by_field_name("consequence");
             let alt = node.child_by_field_name("alternative");
             match (cons, alt) {
-                (Some(c), Some(a)) => {
-                    go_block_terminal(c, text) && go_block_terminal(a, text)
-                }
+                (Some(c), Some(a)) => go_block_terminal(c, text) && go_block_terminal(a, text),
                 _ => false,
             }
         }
@@ -1646,9 +1652,7 @@ fn go_block_terminal(node: Node, text: &str) -> bool {
                 if n.kind() == "call_expression" {
                     if let Some(func) = n.child_by_field_name("function") {
                         if func.kind() == "identifier"
-                            && func
-                                .utf8_text(text.as_bytes())
-                                .is_ok_and(|t| t == "panic")
+                            && func.utf8_text(text.as_bytes()).is_ok_and(|t| t == "panic")
                         {
                             return true;
                         }
@@ -1681,9 +1685,12 @@ fn walk_for(node: Node, ctx: &mut CtxGo, env: &mut HashMap<String, VarState>) {
                 for part in ["initializer", "condition", "update"] {
                     if let Some(p) = ch.child_by_field_name(part) {
                         match p.kind() {
-                            "_simple_statement" | "short_var_declaration"
-                            | "assignment_statement" | "inc_statement"
-                            | "dec_statement" | "expression_statement" => {
+                            "_simple_statement"
+                            | "short_var_declaration"
+                            | "assignment_statement"
+                            | "inc_statement"
+                            | "dec_statement"
+                            | "expression_statement" => {
                                 walk_stmt(p, ctx, env);
                             }
                             _ => {
@@ -1738,8 +1745,9 @@ fn walk_switch(node: Node, ctx: &mut CtxGo, env: &mut HashMap<String, VarState>)
     for ch in node.children(&mut c) {
         if ch.is_named() {
             match ch.kind() {
-                "expression_case" | "type_case" | "default_case"
-                | "communication_case" => walk_stmt(ch, ctx, env),
+                "expression_case" | "type_case" | "default_case" | "communication_case" => {
+                    walk_stmt(ch, ctx, env)
+                }
                 "statement_list" | "block" => {
                     // Case list container: walk each case.
                     let mut cc = ch.walk();
@@ -1788,8 +1796,7 @@ fn resolve_func_node(
                 return None;
             }
             // Same-package function (any file in the dir).
-            pkg_qualname(&f.dir, name, parsed, pkg_dirs)
-                .map(|q| (f.dir.clone(), q))
+            pkg_qualname(&f.dir, name, parsed, pkg_dirs).map(|q| (f.dir.clone(), q))
         }
         "selector_expression" => {
             let field = func.child_by_field_name("field")?;
@@ -1798,9 +1805,7 @@ fn resolve_func_node(
             selector_target(obj, fname, f, parsed, pkg_dirs, mods, types)
         }
         "parenthesized_expression" => {
-            let inner = func
-                .children(&mut func.walk())
-                .find(|k| k.is_named())?;
+            let inner = func.children(&mut func.walk()).find(|k| k.is_named())?;
             resolve_func_node(inner, f, parsed, pkg_dirs, mods, types)
         }
         _ => None,
@@ -1824,8 +1829,7 @@ fn selector_target(
             // Package-qualified call: `pkg.Fn(...)`.
             if let Some((_canon, path)) = f.imports.get(oname) {
                 let dir = go_deep::resolve_import(mods, path)?;
-                return pkg_qualname(&dir, fname, parsed, pkg_dirs)
-                    .map(|q| (dir, q));
+                return pkg_qualname(&dir, fname, parsed, pkg_dirs).map(|q| (dir, q));
             }
             // Receiver method: `recv.M(...)` via type env.
             if let Some(t) = types.and_then(|t| t.get(oname)) {
@@ -1841,7 +1845,9 @@ fn selector_target(
             let ty = composite_type_text(obj, &f.text)?;
             method_via_type(&f.dir, &ty, fname, f, parsed, pkg_dirs, mods)
         }
-        "selector_expression" | "index_expression" | "slice_expression"
+        "selector_expression"
+        | "index_expression"
+        | "slice_expression"
         | "type_assertion_expression" => {
             // `x.Field.M()` / `m[k].M()` / `v.(T).M()`: the operand's
             // tracked type decides the method's package.
@@ -1850,9 +1856,7 @@ fn selector_target(
             method_via_type(&f.dir, t, fname, f, parsed, pkg_dirs, mods)
         }
         "parenthesized_expression" => {
-            let inner = obj
-                .children(&mut obj.walk())
-                .find(|k| k.is_named())?;
+            let inner = obj.children(&mut obj.walk()).find(|k| k.is_named())?;
             selector_target(inner, fname, f, parsed, pkg_dirs, mods, types)
         }
         _ => None,
@@ -1877,8 +1881,7 @@ fn method_via_type(
         if let Some((_canon, path)) = f.imports.get(pkg_alias) {
             let tdir = go_deep::resolve_import(mods, path)?;
             let qual = format!("{short}.{fname}");
-            return pkg_qualname(&tdir, &qual, parsed, pkg_dirs)
-                .map(|q| (tdir, q));
+            return pkg_qualname(&tdir, &qual, parsed, pkg_dirs).map(|q| (tdir, q));
         }
         return None;
     }
@@ -2016,16 +2019,12 @@ mod tests {
         run_with_mods(files, GoModules { prefixes: vec![] })
     }
 
-    fn run_with_mods(
-        files: &[(&str, &str)],
-        mods: GoModules,
-    ) -> crate::solver::SolveOutput {
+    fn run_with_mods(files: &[(&str, &str)], mods: GoModules) -> crate::solver::SolveOutput {
         let parsed: Vec<GoFile> = files
             .iter()
             .filter_map(|(rel, text)| analyze_source(rel, text))
             .collect();
-        let file_set: BTreeSet<String> =
-            files.iter().map(|(k, _)| k.to_string()).collect();
+        let file_set: BTreeSet<String> = files.iter().map(|(k, _)| k.to_string()).collect();
         let _ = file_set;
         let model = go_default().unwrap();
         crate::solver_go::solve_go(&parsed, &mods, &model)
@@ -2081,8 +2080,9 @@ func f(db *sql.DB) {
 "#,
         )]);
         assert!(
-            out.findings.iter().any(|f| f.class == SinkKind::Sql
-                && f.source.contains("Env")),
+            out.findings
+                .iter()
+                .any(|f| f.class == SinkKind::Sql && f.source.contains("Env")),
             "expected sql finding, got {:?}",
             out.findings
         );
@@ -2227,7 +2227,12 @@ func main() {
             .iter()
             .filter(|f| f.class == SinkKind::Shell)
             .collect();
-        assert_eq!(hits.len(), 1, "only pair[0] should flag: {:?}", out.findings);
+        assert_eq!(
+            hits.len(),
+            1,
+            "only pair[0] should flag: {:?}",
+            out.findings
+        );
         assert_eq!(hits[0].line, 10);
     }
 
@@ -2268,8 +2273,9 @@ func main() {
             },
         );
         assert!(
-            out.findings.iter().any(|f| f.class == SinkKind::Shell
-                && f.source.contains("Env")),
+            out.findings
+                .iter()
+                .any(|f| f.class == SinkKind::Shell && f.source.contains("Env")),
             "expected cross-package shell finding, got {:?}",
             out.findings
         );
@@ -2301,8 +2307,9 @@ func main() {
 "#,
         )]);
         assert!(
-            out.findings.iter().any(|f| f.class == SinkKind::Shell
-                && f.source.contains("Env")),
+            out.findings
+                .iter()
+                .any(|f| f.class == SinkKind::Shell && f.source.contains("Env")),
             "expected method shell finding, got {:?}",
             out.findings
         );

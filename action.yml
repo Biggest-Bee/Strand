@@ -1,0 +1,90 @@
+name: strand
+description: >-
+  Dependency and impact analysis from the command line: scan a project,
+  enforce architecture rules, report blast radius, diff graphs between
+  commits, watch for changes in CI.
+author: Biggest-Bee
+branding:
+  icon: git-commit
+  color: blue
+
+inputs:
+  args:
+    description: >-
+      A single `strand` invocation, e.g.
+      "scan . -o graph.strand", "impact graph.strand my-node --transitive",
+      or "diff old.strand new.strand". Do not include the `strand` binary
+      name itself.
+    required: true
+  version:
+    description: >-
+      Release tag to install (e.g. "v2025-01-15.2") or "latest".
+    required: false
+    default: latest
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve strand release
+      id: ver
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        INPUT_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        if [ "$INPUT_VERSION" = "latest" ]; then
+          tag=$(gh release view --repo Biggest-Bee/Strand --json tagName -q .tagName)
+        else
+          tag="$INPUT_VERSION"
+        fi
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+    - name: Map runner to release asset
+      id: asset
+      shell: bash
+      run: |
+        set -euo pipefail
+        key="${RUNNER_OS}-${RUNNER_ARCH}"
+        case "$key" in
+          Linux-X64)    target=x86_64-unknown-linux-gnu; ext=tar.gz ;;
+          macOS-ARM64)  target=aarch64-apple-darwin;      ext=tar.gz ;;
+          macOS-X64)    target=x86_64-apple-darwin;       ext=tar.gz ;;
+          Windows-X64)  target=x86_64-pc-windows-msvc;    ext=zip ;;
+          *)
+            echo "strand: unsupported runner $key (no prebuilt binary)" >&2
+            exit 1
+            ;;
+        esac
+        echo "target=$target" >> "$GITHUB_OUTPUT"
+        echo "ext=$ext" >> "$GITHUB_OUTPUT"
+
+    - name: Download strand binary
+      shell: bash
+      env:
+        TAG: ${{ steps.ver.outputs.tag }}
+        TARGET: ${{ steps.asset.outputs.target }}
+        EXT: ${{ steps.asset.outputs.ext }}
+      run: |
+        set -euo pipefail
+        url="https://github.com/Biggest-Bee/Strand/releases/download/${TAG}/strand-${TARGET}.${EXT}"
+        echo "strand: downloading $url"
+        curl -fsSL "$url" -o "strand.${EXT}"
+        mkdir -p "$RUNNER_TEMP/strand-bin"
+        case "$EXT" in
+          tar.gz)
+            tar -xzf "strand.${EXT}" -C "$RUNNER_TEMP/strand-bin" strand
+            ;;
+          zip)
+            # Windows runners ship bsdtar, which reads zip; unzip is not
+            # guaranteed to be on PATH.
+            tar -xf "strand.${EXT}" -C "$RUNNER_TEMP/strand-bin" strand.exe
+            ;;
+        esac
+        echo "$RUNNER_TEMP/strand-bin" >> "$GITHUB_PATH"
+
+    - name: Run strand
+      shell: bash
+      env:
+        STRAND_ARGS: ${{ inputs.args }}
+      run: strand $STRAND_ARGS

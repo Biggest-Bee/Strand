@@ -1,0 +1,44 @@
+name: Strand impact
+
+# Example: report the blast radius of files changed in a PR, and fail
+# the check when it exceeds a threshold. The action installs `strand`
+# onto PATH for the rest of the job, so later steps can call it directly.
+
+on:
+  pull_request:
+
+jobs:
+  impact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # action.yml lives at the repo root; pin to a release tag once one
+      # contains it (e.g. Biggest-Bee/Strand@v2026-XX-XX.N).
+      - name: Scan project into graph.strand
+        uses: Biggest-Bee/Strand@main
+        with:
+          args: scan . -o graph.strand
+
+      - name: Impact of files changed vs base
+        run: |
+          git fetch origin "${{ github.base_ref }}" --depth=1
+          # Seeds are the changed files; impact walks transitive
+          # dependents. --max-impact fails the job past the threshold.
+          strand impact graph.strand \
+            --git-diff "origin/${{ github.base_ref }}" \
+            --git-dir . \
+            --max-impact 50 --json > impact.json || rc=$?
+          cat impact.json
+          exit ${rc:-0}
+
+      - name: Graph diff vs base (optional)
+        run: |
+          # Build the same graph on the base commit and diff node/edge
+          # sets. Adjust the scan invocation to match your project.
+          git worktree add /tmp/base "origin/${{ github.base_ref }}"
+          (cd /tmp/base && strand scan . -o /tmp/base.strand)
+          strand diff /tmp/base.strand graph.strand --json > graph-diff.json
+          cat graph-diff.json

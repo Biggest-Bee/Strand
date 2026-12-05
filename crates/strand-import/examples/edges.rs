@@ -16,11 +16,8 @@ fn main() {
         Some("js") => Lang::Js,
         Some("go") => Lang::Go,
         _ => {
-            let out = scan::scan_project(
-                &dir,
-                &[Lang::Rust, Lang::Python, Lang::Js, Lang::Go],
-            )
-            .expect("scan failed");
+            let out = scan::scan_project(&dir, &[Lang::Rust, Lang::Python, Lang::Js, Lang::Go])
+                .expect("scan failed");
             print_out(&out);
             return;
         }

@@ -130,14 +130,9 @@ fn build_callgraph(
             if !node_set.contains(&caller) {
                 continue;
             }
-            let Some(callee) = facts_rs::resolve_callee(
-                call,
-                f,
-                parsed,
-                index,
-                mod_index,
-                seed.get(&f.rel),
-            ) else {
+            let Some(callee) =
+                facts_rs::resolve_callee(call, f, parsed, index, mod_index, seed.get(&f.rel))
+            else {
                 continue;
             };
             if node_set.contains(&callee) && callee != caller {
@@ -165,30 +160,29 @@ pub fn solve_rs(parsed: &[RsFile], model: &Model) -> SolveOutput {
     // Phase 0: per-file `<module>` analysis. Envs merge per file
     // (Rust items are file-scoped); types merge likewise.
     let empty_sums: HashMap<NodeId, Summary> = HashMap::new();
-    let module_results: Vec<(usize, crate::facts::FuncAnalysis, HashMap<String, String>)> =
-        funcs
-            .values()
-            .filter(|r| r.qualname == "<module>")
-            .collect::<Vec<_>>()
-            .par_iter()
-            .filter_map(|r| {
-                let f = &parsed[r.file_idx];
-                let (analysis, types) = analyze_function_rs(
-                    f,
-                    f.tree.root_node(),
-                    None,
-                    "<module>",
-                    model,
-                    &empty_sums,
-                    None,
-                    None,
-                    parsed,
-                    &index,
-                    &mod_index,
-                );
-                Some((r.file_idx, analysis, types))
-            })
-            .collect();
+    let module_results: Vec<(usize, crate::facts::FuncAnalysis, HashMap<String, String>)> = funcs
+        .values()
+        .filter(|r| r.qualname == "<module>")
+        .collect::<Vec<_>>()
+        .par_iter()
+        .filter_map(|r| {
+            let f = &parsed[r.file_idx];
+            let (analysis, types) = analyze_function_rs(
+                f,
+                f.tree.root_node(),
+                None,
+                "<module>",
+                model,
+                &empty_sums,
+                None,
+                None,
+                parsed,
+                &index,
+                &mod_index,
+            );
+            Some((r.file_idx, analysis, types))
+        })
+        .collect();
 
     // Merge module envs + types per file.
     let mut file_globals: HashMap<String, HashMap<String, VarState>> = HashMap::new();

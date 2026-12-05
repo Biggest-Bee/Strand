@@ -28,14 +28,9 @@ struct FuncRef {
     /// Function metadata (None for `<module>`).
     info: Option<GoFuncInfo>,
     qualname: String,
-
 }
 
-const FUNC_KINDS: &[&str] = &[
-    "function_declaration",
-    "method_declaration",
-    "func_literal",
-];
+const FUNC_KINDS: &[&str] = &["function_declaration", "method_declaration", "func_literal"];
 
 /// Collect all analyzable Go functions: every FuncInfo + each file's
 /// top-level "<module>". Functions key by (package_dir, qualname) -
@@ -152,11 +147,7 @@ fn build_callgraph(
 }
 
 /// Run the full Go analysis.
-pub fn solve_go(
-    parsed: &[GoFile],
-    mods: &GoModules,
-    model: &Model,
-) -> SolveOutput {
+pub fn solve_go(parsed: &[GoFile], mods: &GoModules, model: &Model) -> SolveOutput {
     let funcs = collect_funcs(parsed);
     let node_set: HashSet<NodeId> = funcs.keys().cloned().collect();
     let dirs = pkg_dirs(parsed);
@@ -195,30 +186,29 @@ pub fn solve_go(
     // Phase 0: per-file `<module>` analysis. Envs merge per package
     // dir (package-level vars are shared); types merge likewise.
     let empty_sums: HashMap<NodeId, Summary> = HashMap::new();
-    let module_results: Vec<(usize, crate::facts::FuncAnalysis, HashMap<String, String>)> =
-        funcs
-            .values()
-            .filter(|r| r.qualname == "<module>")
-            .collect::<Vec<_>>()
-            .par_iter()
-            .filter_map(|r| {
-                let f = &parsed[r.file_idx];
-                let (analysis, types) = analyze_function_go(
-                    f,
-                    f.tree.root_node(),
-                    None,
-                    "<module>",
-                    model,
-                    &empty_sums,
-                    None,
-                    None,
-                    parsed,
-                    &dirs,
-                    mods,
-                );
-                Some((r.file_idx, analysis, types))
-            })
-            .collect();
+    let module_results: Vec<(usize, crate::facts::FuncAnalysis, HashMap<String, String>)> = funcs
+        .values()
+        .filter(|r| r.qualname == "<module>")
+        .collect::<Vec<_>>()
+        .par_iter()
+        .filter_map(|r| {
+            let f = &parsed[r.file_idx];
+            let (analysis, types) = analyze_function_go(
+                f,
+                f.tree.root_node(),
+                None,
+                "<module>",
+                model,
+                &empty_sums,
+                None,
+                None,
+                parsed,
+                &dirs,
+                mods,
+            );
+            Some((r.file_idx, analysis, types))
+        })
+        .collect();
 
     // Merge module envs + types per package dir.
     let mut pkg_globals: HashMap<String, HashMap<String, VarState>> = HashMap::new();

@@ -79,12 +79,7 @@ pub struct CtxRs<'a> {
 }
 
 /// Methods that panic on absent values (Option/Result unwrap family).
-const PANIC_METHODS: &[&str] = &[
-    "unwrap",
-    "expect",
-    "unwrap_err",
-    "expect_err",
-];
+const PANIC_METHODS: &[&str] = &["unwrap", "expect", "unwrap_err", "expect_err"];
 
 /// Enum variant constructors producing a definite Some/Ok value.
 const OK_VARIANTS: &[&str] = &["Some", "Ok"];
@@ -283,8 +278,7 @@ fn walk_stmt(node: Node, ctx: &mut CtxRs, env: &mut HashMap<String, VarState>) {
             }
         }
         "match_expression" => walk_match(node, ctx, env),
-        "return_expression" | "yield_expression" | "break_expression"
-        | "continue_expression" => {
+        "return_expression" | "yield_expression" | "break_expression" | "continue_expression" => {
             // return joins to ret; break/continue/yield eval inner.
             let mut c = node.walk();
             for ch in node.children(&mut c) {
@@ -529,22 +523,21 @@ fn assign_pattern(
                 record_element_states(name, vv, ctx, env);
             }
         }
-        "mut_pattern" | "ref_pattern" | "reference_pattern"
-        | "parenthesized_pattern" => {
-            let inner = target
-                .children(&mut target.walk())
-                .find(|k| k.is_named());
+        "mut_pattern" | "ref_pattern" | "reference_pattern" | "parenthesized_pattern" => {
+            let inner = target.children(&mut target.walk()).find(|k| k.is_named());
             if let Some(i) = inner {
                 assign_pattern(i, vv, assign_node, ctx, env);
             }
         }
-        "tuple_pattern" | "slice_pattern" | "or_pattern" | "tuple_struct_pattern"
-        | "struct_pattern" | "generic_pattern" => {
+        "tuple_pattern"
+        | "slice_pattern"
+        | "or_pattern"
+        | "tuple_struct_pattern"
+        | "struct_pattern"
+        | "generic_pattern" => {
             // Destructuring: distribute per-element for matching
             // tuple/array literal RHS; else join to all bindings.
-            if !vv.elems.is_empty()
-                && try_tuple_destructure(target, vv, ctx, env)
-            {
+            if !vv.elems.is_empty() && try_tuple_destructure(target, vv, ctx, env) {
                 return;
             }
             for k in pat_keys(target, ctx) {
@@ -621,9 +614,7 @@ fn try_tuple_destructure(
 fn rhs_node(node: Node) -> Option<Node> {
     match node.kind() {
         "let_declaration" => node.child_by_field_name("value"),
-        "assignment_expression" | "compound_assignment_expr" => {
-            node.child_by_field_name("right")
-        }
+        "assignment_expression" | "compound_assignment_expr" => node.child_by_field_name("right"),
         _ => None,
     }
 }
@@ -669,11 +660,10 @@ fn resource_kind_of(assign_node: Node, ctx: &CtxRs) -> Option<String> {
     // Rust RAII closes on drop; only explicit-leak acquisitions are
     // interesting, but keep file/conn kinds for returns_unclosed.
     let kind = match dotted.as_str() {
-        "std::fs::File::open" | "std::fs::File::create"
-        | "std::fs::OpenOptions::open" => Some("file".to_string()),
-        "std::net::TcpStream::connect" | "std::net::UdpSocket::bind" => {
-            Some("conn".to_string())
+        "std::fs::File::open" | "std::fs::File::create" | "std::fs::OpenOptions::open" => {
+            Some("file".to_string())
         }
+        "std::net::TcpStream::connect" | "std::net::UdpSocket::bind" => Some("conn".to_string()),
         _ => None,
     };
     kind
@@ -709,9 +699,7 @@ fn dotted_expr(node: Node, ctx: &CtxRs) -> Option<String> {
             }
             Some(name.to_string())
         }
-        "self" | "crate" | "super" => {
-            node.utf8_text(text).ok().map(str::to_string)
-        }
+        "self" | "crate" | "super" => node.utf8_text(text).ok().map(str::to_string),
         "scoped_identifier" => {
             let path = node.child_by_field_name("path")?;
             let name = node.child_by_field_name("name")?;
@@ -734,8 +722,11 @@ fn dotted_expr(node: Node, ctx: &CtxRs) -> Option<String> {
             let func = node.child_by_field_name("function")?;
             dotted_expr(func, ctx)
         }
-        "call_expression" | "index_expression" | "try_expression"
-        | "await_expression" | "type_cast_expression" => {
+        "call_expression"
+        | "index_expression"
+        | "try_expression"
+        | "await_expression"
+        | "type_cast_expression" => {
             // `f().m()`, `x[i].m()`, `x?.m()`-ish chains: collapse to
             // the receiver's dotted name.
             let inner = if node.kind() == "field_expression" {
@@ -778,10 +769,7 @@ fn expr_key(node: Node, ctx: &CtxRs, env: &HashMap<String, VarState>) -> Option<
 /// Text-only variant for callee resolution.
 fn expr_key_text(node: Node, text: &str) -> Option<String> {
     match node.kind() {
-        "identifier" => node
-            .utf8_text(text.as_bytes())
-            .ok()
-            .map(|s| s.to_string()),
+        "identifier" => node.utf8_text(text.as_bytes()).ok().map(|s| s.to_string()),
         "field_expression" => {
             let val = node.child_by_field_name("value")?;
             let base = expr_key_text(val, text)?;
@@ -808,11 +796,10 @@ fn expr_key_text(node: Node, text: &str) -> Option<String> {
             }
             Some(base)
         }
-        "parenthesized_expression" | "try_expression" | "await_expression" => {
-            node.children(&mut node.walk())
-                .find(|k| k.is_named())
-                .and_then(|i| expr_key_text(i, text))
-        }
+        "parenthesized_expression" | "try_expression" | "await_expression" => node
+            .children(&mut node.walk())
+            .find(|k| k.is_named())
+            .and_then(|i| expr_key_text(i, text)),
         _ => None,
     }
 }
@@ -824,14 +811,8 @@ fn eval_expr(node: Node, ctx: &mut CtxRs, env: &mut HashMap<String, VarState>) -
     }
     let text = ctx.f.text.as_bytes();
     match node.kind() {
-        "string_literal"
-        | "raw_string_literal"
-        | "char_literal"
-        | "integer_literal"
-        | "float_literal"
-        | "boolean_literal"
-        | "unit_expression"
-        | "line_comment"
+        "string_literal" | "raw_string_literal" | "char_literal" | "integer_literal"
+        | "float_literal" | "boolean_literal" | "unit_expression" | "line_comment"
         | "block_comment" => ExprVal::default(),
         "identifier" => {
             let name = node.utf8_text(text).unwrap_or("");
@@ -876,10 +857,7 @@ fn eval_expr(node: Node, ctx: &mut CtxRs, env: &mut HashMap<String, VarState>) -
                 if env.contains_key(&key) {
                     st = env.get(&key).cloned().unwrap_or_default();
                 } else {
-                    let base = key
-                        .split_once('[')
-                        .map(|(b, _)| b)
-                        .and_then(|b| env.get(b));
+                    let base = key.split_once('[').map(|(b, _)| b).and_then(|b| env.get(b));
                     if let Some(prev) = base {
                         if prev.taint.is_some() || prev.is_none || prev.resource.is_some() {
                             let mut merged = st.clone();
@@ -904,9 +882,7 @@ fn eval_expr(node: Node, ctx: &mut CtxRs, env: &mut HashMap<String, VarState>) -
         "scoped_identifier" => {
             // `Option::None` / `Result::Err`-ish paths ending in a
             // known absent/present variant.
-            let raw = node
-                .utf8_text(text)
-                .unwrap_or("");
+            let raw = node.utf8_text(text).unwrap_or("");
             let last = raw.rsplit("::").next().unwrap_or(raw);
             if last == "None" {
                 return ExprVal {
@@ -1035,11 +1011,7 @@ fn eval_expr(node: Node, ctx: &mut CtxRs, env: &mut HashMap<String, VarState>) -
                                 .to_string();
                             if let Some(fv) = ch.child_by_field_name("value") {
                                 let v = eval_expr(fv, ctx, env);
-                                fields.push((
-                                    fname,
-                                    v.state.clone(),
-                                    v.source_label.clone(),
-                                ));
+                                fields.push((fname, v.state.clone(), v.source_label.clone()));
                                 st.join(&v.state);
                                 if label.is_none() {
                                     label = v.source_label;
@@ -1048,25 +1020,15 @@ fn eval_expr(node: Node, ctx: &mut CtxRs, env: &mut HashMap<String, VarState>) -
                         }
                         "shorthand_field_initializer" => {
                             // `T{a}` - field `a` binds local `a`.
-                            let fname = ch
-                                .utf8_text(text)
-                                .unwrap_or("")
-                                .to_string();
+                            let fname = ch.utf8_text(text).unwrap_or("").to_string();
                             if let Some(v) = env.get(&fname) {
-                                fields.push((
-                                    fname,
-                                    v.clone(),
-                                    v.taint.clone(),
-                                ));
+                                fields.push((fname, v.clone(), v.taint.clone()));
                                 st.join(v);
                             }
                         }
                         "base_field_initializer" => {
                             // `..base` spreads base's state.
-                            if let Some(b) = ch
-                                .children(&mut ch.walk())
-                                .find(|k| k.is_named())
-                            {
+                            if let Some(b) = ch.children(&mut ch.walk()).find(|k| k.is_named()) {
                                 let v = eval_expr(b, ctx, env);
                                 st.join(&v.state);
                                 if label.is_none() {
@@ -1112,10 +1074,19 @@ fn eval_expr(node: Node, ctx: &mut CtxRs, env: &mut HashMap<String, VarState>) -
                 ..Default::default()
             }
         }
-        "closure_expression" | "function_item" | "function_signature_item"
-        | "struct_item" | "enum_item" | "impl_item" | "trait_item"
-        | "mod_item" | "use_declaration" | "type_item" | "const_item"
-        | "static_item" | "macro_definition" => ExprVal::default(),
+        "closure_expression"
+        | "function_item"
+        | "function_signature_item"
+        | "struct_item"
+        | "enum_item"
+        | "impl_item"
+        | "trait_item"
+        | "mod_item"
+        | "use_declaration"
+        | "type_item"
+        | "const_item"
+        | "static_item"
+        | "macro_definition" => ExprVal::default(),
         "assignment_expression" | "compound_assignment_expr" => {
             // Rust assignments are expressions: `x = f()`, `x += y`.
             let right = node.child_by_field_name("right");
@@ -1199,9 +1170,7 @@ fn assign_lvalue(
             }
         }
         "parenthesized_expression" | "try_expression" | "await_expression" => {
-            let inner = target
-                .children(&mut target.walk())
-                .find(|k| k.is_named());
+            let inner = target.children(&mut target.walk()).find(|k| k.is_named());
             if let Some(i) = inner {
                 assign_lvalue(i, vv, assign_node, ctx, env);
             }
@@ -1225,8 +1194,11 @@ fn eval_call(node: Node, ctx: &mut CtxRs, env: &mut HashMap<String, VarState>) -
     if let Some(func) = node.child_by_field_name("function") {
         if matches!(
             func.kind(),
-            "field_expression" | "scoped_identifier" | "call_expression"
-                | "index_expression" | "generic_function"
+            "field_expression"
+                | "scoped_identifier"
+                | "call_expression"
+                | "index_expression"
+                | "generic_function"
         ) {
             eval_expr(func, ctx, env);
         }
@@ -1283,10 +1255,7 @@ fn eval_call(node: Node, ctx: &mut CtxRs, env: &mut HashMap<String, VarState>) -
     // Resource args may transfer ownership.
     if let Some(arglist) = node.child_by_field_name("arguments") {
         let mut ac = arglist.walk();
-        let arg_nodes: Vec<Node> = arglist
-            .children(&mut ac)
-            .filter(|k| k.is_named())
-            .collect();
+        let arg_nodes: Vec<Node> = arglist.children(&mut ac).filter(|k| k.is_named()).collect();
         for an in arg_nodes {
             if let Some(key) = expr_key(an, ctx, env) {
                 if env.get(&key).is_some_and(|st| st.resource.is_some()) {
@@ -1424,11 +1393,11 @@ fn eval_call(node: Node, ctx: &mut CtxRs, env: &mut HashMap<String, VarState>) -
 
     // Model propagators.
     if result.state.taint.is_none()
-        && ctx
-            .model
-            .propagators
-            .iter()
-            .any(|p| dotted == *p || dotted.ends_with(&format!("::{p}")) || dotted.ends_with(&format!(".{p}")))
+        && ctx.model.propagators.iter().any(|p| {
+            dotted == *p
+                || dotted.ends_with(&format!("::{p}"))
+                || dotted.ends_with(&format!(".{p}"))
+        })
     {
         if let Some(av) = args.iter().find(|a| a.state.taint.is_some()) {
             result.state.taint = av.state.taint.clone();
@@ -1713,8 +1682,11 @@ fn leaf_null_check(cond: Node, op: &str, ctx: &CtxRs, env: &HashMap<String, VarS
     let (Some(left), Some(right)) = (l, r) else {
         return (vec![], vec![]);
     };
-    let is_none_lit = |n: Node| n.kind() == "identifier"
-        && n.utf8_text(ctx.f.text.as_bytes()).is_ok_and(|t| t == "None");
+    let is_none_lit = |n: Node| {
+        n.kind() == "identifier"
+            && n.utf8_text(ctx.f.text.as_bytes())
+                .is_ok_and(|t| t == "None")
+    };
     let target = if is_none_lit(right) {
         left
     } else if is_none_lit(left) {
@@ -1866,8 +1838,9 @@ fn collect_let_conditions<'a>(cond: Node<'a>, out: &mut Vec<(Node<'a>, Node<'a>)
 /// True if a Rust statement/block cannot complete normally.
 fn rs_block_terminal(node: Node, text: &str) -> bool {
     match node.kind() {
-        "return_expression" | "break_expression" | "continue_expression"
-        | "yield_expression" => true,
+        "return_expression" | "break_expression" | "continue_expression" | "yield_expression" => {
+            true
+        }
         "block" | "declaration_list" => {
             let mut c = node.walk();
             node.children(&mut c)
@@ -1888,10 +1861,9 @@ fn rs_block_terminal(node: Node, text: &str) -> bool {
                             Some(m)
                         };
                         if let Some(nm) = name {
-                            if nm
-                                .utf8_text(text.as_bytes())
-                                .is_ok_and(|t| matches!(t, "panic" | "unreachable" | "todo" | "unimplemented"))
-                            {
+                            if nm.utf8_text(text.as_bytes()).is_ok_and(|t| {
+                                matches!(t, "panic" | "unreachable" | "todo" | "unimplemented")
+                            }) {
                                 return true;
                             }
                         }
@@ -1910,9 +1882,7 @@ fn rs_block_terminal(node: Node, text: &str) -> bool {
             let cons = node.child_by_field_name("consequence");
             let alt = node.child_by_field_name("alternative");
             match (cons, alt) {
-                (Some(c), Some(a)) => {
-                    rs_block_terminal(c, text) && rs_block_terminal(a, text)
-                }
+                (Some(c), Some(a)) => rs_block_terminal(c, text) && rs_block_terminal(a, text),
                 _ => false,
             }
         }
@@ -1995,9 +1965,10 @@ fn call_ret_type(node: Node, ctx: &CtxRs) -> Option<String> {
         return None;
     }
     let dotted = dotted_callee(node, ctx)?;
-    if let Some((_, t)) = CALL_RET_TYPES.iter().find(|(n, _)| {
-        dotted == *n || dotted.ends_with(&format!("::{n}"))
-    }) {
+    if let Some((_, t)) = CALL_RET_TYPES
+        .iter()
+        .find(|(n, _)| dotted == *n || dotted.ends_with(&format!("::{n}")))
+    {
         return Some(t.to_string());
     }
     for suffix in ["::new", "::default"] {
@@ -2085,16 +2056,13 @@ fn resolve_func_node(
                     if let Some(key) = expr_key_text(val, f.text.as_str()) {
                         if let Some(t) = types.and_then(|t| t.get(&key)) {
                             let qual = format!("{t}::{fname}");
-                            return file_qualname(&f.rel, &qual, f)
-                                .map(|q| (f.rel.clone(), q));
+                            return file_qualname(&f.rel, &qual, f).map(|q| (f.rel.clone(), q));
                         }
                     }
                     None
                 }
                 "parenthesized_expression" => {
-                    let inner = val
-                        .children(&mut val.walk())
-                        .find(|k| k.is_named())?;
+                    let inner = val.children(&mut val.walk()).find(|k| k.is_named())?;
                     // Recurse treating inner as the receiver.
                     resolve_receiver(inner, fname, f, parsed, file_index, mod_index, types)
                 }
@@ -2106,9 +2074,7 @@ fn resolve_func_node(
             resolve_func_node(inner, f, parsed, file_index, mod_index, types)
         }
         "parenthesized_expression" => {
-            let inner = func
-                .children(&mut func.walk())
-                .find(|k| k.is_named())?;
+            let inner = func.children(&mut func.walk()).find(|k| k.is_named())?;
             resolve_func_node(inner, f, parsed, file_index, mod_index, types)
         }
         _ => None,
@@ -2153,7 +2119,11 @@ fn rust_deep_path(node: Node, f: &RsFile) -> String {
                     (Some(p), Some(nm)) => {
                         let p = pt(p, text);
                         let nm = nm.utf8_text(text.as_bytes()).unwrap_or("");
-                        if p.is_empty() { nm.to_string() } else { format!("{p}::{nm}") }
+                        if p.is_empty() {
+                            nm.to_string()
+                        } else {
+                            format!("{p}::{nm}")
+                        }
                     }
                     _ => n.utf8_text(text.as_bytes()).unwrap_or("").to_string(),
                 }
@@ -2360,8 +2330,7 @@ mod tests {
             .iter()
             .filter_map(|(rel, text)| analyze_source(rel, text))
             .collect();
-        let _file_set: BTreeSet<String> =
-            files.iter().map(|(k, _)| k.to_string()).collect();
+        let _file_set: BTreeSet<String> = files.iter().map(|(k, _)| k.to_string()).collect();
         let model = rust_default().unwrap();
         crate::solver_rs::solve_rs(&parsed, &model)
     }
@@ -2384,9 +2353,7 @@ fn main() {
         )]);
         assert!(
             out.findings.iter().any(|f| {
-                f.class == SinkKind::Shell
-                    && f.source.contains("Env")
-                    && f.via.len() >= 1
+                f.class == SinkKind::Shell && f.source.contains("Env") && f.via.len() >= 1
             }),
             "expected shell finding, got {:?}",
             out.findings
@@ -2408,8 +2375,9 @@ fn main() {
 "#,
         )]);
         assert!(
-            out.findings.iter().any(|f| f.class == SinkKind::Leak
-                && f.source.contains("file")),
+            out.findings
+                .iter()
+                .any(|f| f.class == SinkKind::Leak && f.source.contains("file")),
             "mem::forget of a file should report a leak: {:?}",
             out.findings
         );
@@ -2457,9 +2425,9 @@ fn main() {
             ),
         ]);
         assert!(
-            out.findings.iter().any(|f| {
-                f.class == SinkKind::Shell && f.file == "src/main.rs"
-            }),
+            out.findings
+                .iter()
+                .any(|f| { f.class == SinkKind::Shell && f.file == "src/main.rs" }),
             "expected cross-file shell finding, got {:?}",
             out.findings
         );
@@ -2541,9 +2509,9 @@ fn main() {
 "#,
         )]);
         assert!(
-            out.findings.iter().any(|f| {
-                f.class == SinkKind::Shell && f.source.contains("Env")
-            }),
+            out.findings
+                .iter()
+                .any(|f| { f.class == SinkKind::Shell && f.source.contains("Env") }),
             "expected method shell finding, got {:?}",
             out.findings
         );
@@ -2640,9 +2608,9 @@ fn main() {
 "#,
         )]);
         assert!(
-            out.findings.iter().any(|f| {
-                f.class == SinkKind::Shell && f.source.contains("File")
-            }),
+            out.findings
+                .iter()
+                .any(|f| { f.class == SinkKind::Shell && f.source.contains("File") }),
             "include_str! should be a file source, got {:?}",
             out.findings
         );

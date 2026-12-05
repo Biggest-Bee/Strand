@@ -1622,7 +1622,11 @@ fn go_fixture(root: &Path) {
     );
     w(root, "nativebind/local.h", "int x;\n");
     // vendor copy must be skipped entirely.
-    w(root, "vendor/github.com/foo/bar/v.go", "package bar\nimport \"fmt\"\n");
+    w(
+        root,
+        "vendor/github.com/foo/bar/v.go",
+        "package bar\nimport \"fmt\"\n",
+    );
     // import inside comments/strings must not produce edges.
     w(
         root,
@@ -1644,7 +1648,11 @@ fn scan_go_imports_and_packages() {
     // `github.com/foo/bar/sub` is served by module github.com/foo/bar.
     assert!(has("golang.org/x/mod"), "edges: {:?}", out.edges);
     // Local packages become gopkg: nodes.
-    assert!(has("gopkg:example.com/proj/pkg/util"), "edges: {:?}", out.edges);
+    assert!(
+        has("gopkg:example.com/proj/pkg/util"),
+        "edges: {:?}",
+        out.edges
+    );
     assert!(
         has("gopkg:example.com/proj/internal/secret"),
         "edges: {:?}",
@@ -1658,7 +1666,11 @@ fn scan_go_imports_and_packages() {
     assert!(!out.nodes.iter().any(|n| n.contains("vendor/")));
     // cgo: native marker + -l libs + pkg-config + local include edge.
     assert!(has("native:cgo"), "edges: {:?}", out.edges);
-    assert!(has("native:foo") && has("native:bar"), "edges: {:?}", out.edges);
+    assert!(
+        has("native:foo") && has("native:bar"),
+        "edges: {:?}",
+        out.edges
+    );
     assert!(has("native:pkg-config:openssl"), "edges: {:?}", out.edges);
     assert!(has("nativebind/local.h"), "edges: {:?}", out.edges);
     // Package membership edges exist (file -> its gopkg node).
@@ -1671,9 +1683,9 @@ fn scan_go_imports_and_packages() {
     );
     // cmd/app/main.go is in package example.com/proj/cmd/app.
     assert!(
-        out.edges.iter().any(|(s, d, ..)| {
-            s == "cmd/app/main.go" && d == "gopkg:example.com/proj/cmd/app"
-        }),
+        out.edges
+            .iter()
+            .any(|(s, d, ..)| { s == "cmd/app/main.go" && d == "gopkg:example.com/proj/cmd/app" }),
         "edges: {:?}",
         out.edges
     );
@@ -1712,9 +1724,9 @@ fn scan_go_nested_module_and_no_go_mod() {
     // loose/y.go sits under the root go.mod, so it belongs to the
     // outer module's `loose` package - membership edge expected.
     assert!(
-        out.edges.iter().any(|(s, d, ..)| {
-            s == "loose/y.go" && d == "gopkg:example.com/outer/loose"
-        }),
+        out.edges
+            .iter()
+            .any(|(s, d, ..)| { s == "loose/y.go" && d == "gopkg:example.com/outer/loose" }),
         "edges: {:?}",
         out.edges
     );

@@ -92,9 +92,10 @@ trailing `u8` tables appear after the node kind ids - forward-CSR order
 then reverse-CSR order, one tag per edge, parallel to the target/source
 slices. Edge-kind tags are the `EdgeKind` confidence values
 (`Heuristic`=0 < `Traced`=1 < `Declared`=2 < `Resolved`=3 <
-`Static`=4). Readers that predate edge kinds stop after the node ids
-and treat every edge as `Static`; writers omit the tables entirely for
-all-`Static` graphs, so files stay byte-identical to the old format.
+`Static`=4); a tag outside this range reads as `Static`. Readers that
+predate edge kinds stop after the node ids and treat every edge as
+`Static`; writers omit the tables entirely for all-`Static` graphs, so
+files stay byte-identical to the old format.
 
 After the payload (outside `payload_len`), the section may carry a
 warnings blob written by `strand scan`/`trace`/`deep`:
@@ -116,7 +117,13 @@ old readers interoperate in both directions.
 - section offsets that don't match the deterministic layout, or that
   exceed the file length
 - xxh64 checksum mismatch over bytes `[128..]`
-- non-monotonic CSR/name offset arrays, or last offset != expected count
+- non-monotonic CSR/name offset arrays, first offset != 0, or last
+  offset != expected count
+- section lengths computed with saturating arithmetic: a header with
+  huge `n_nodes`/`n_edges` yields lengths that fail the bounds check
+  rather than wrapping small enough to pass
+- `node_meta` payload bounds use checked arithmetic: `payload_len + 8`
+  and `offset + 8 + payload_len` must not overflow before comparison
 - any `fwd_targets`/`rev_sources` id >= n_nodes
 - `name_bytes` not valid UTF-8, `name_index` entries out of range
 - truncated `node_meta`
@@ -191,6 +198,18 @@ n_ops x op:
 
 Ops are name-based; ids are resolved against base+delta at apply time, so
 the WAL survives compaction (old epochs' WALs are discarded, not replayed).
+
+## Edge kinds in the store
+
+WAL ops carry no kind field - a user-written edge is an explicit
+declaration, so the merged `View` reports `Declared` for every
+delta-sourced edge and the base file's recorded tag for base-sourced
+edges. `in_kinds`/`out_kinds` on the view therefore always reflect the
+true merged graph, and `--min-confidence` filters behave identically on
+`.strandb` and `.strand`. Compaction writes the merged kinds into the new
+base file, so kinds survive `compact()`. (Before this, the view reported
+no kind data - readers treated every edge as `Static` - and compaction
+flattened all edges to `Declared`.)
 
 ## Node identity across remove/re-add
 

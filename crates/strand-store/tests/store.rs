@@ -275,6 +275,89 @@ fn weighted_edges_survive_compaction() {
     assert!(g.has_weights());
 }
 
+#[test]
+fn edge_kinds_survive_compaction() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().join("s.strandb")).unwrap();
+    commit(&store, |tx| {
+        tx.add_edge("a", "b").unwrap();
+        tx.add_edge("a", "c").unwrap();
+    });
+
+    // Live delta edges report Declared and are hidden by a Static
+    // confidence filter (previously the view reported no kinds, so
+    // every edge looked Static).
+    {
+        let snap = store.begin_read().unwrap();
+        let v = snap.view();
+        let a = v.node_id("a").unwrap();
+        let kinds = GraphView::out_kinds(&v, a).expect("delta edges carry kinds");
+        assert_eq!(
+            kinds,
+            vec![strand_core::EdgeKind::Declared as u8; 2],
+            "delta edges should be Declared"
+        );
+        let cv = strand_core::view::ConfidenceView::new(&v, 4);
+        let mut seen = 0usize;
+        cv.out_edges(a, &mut |_| seen += 1);
+        assert_eq!(seen, 0, "Static-only filter must hide Declared edges");
+    }
+
+    store.compact().unwrap();
+
+    // Post-compaction view still reports Declared...
+    let snap = store.begin_read().unwrap();
+    let v = snap.view();
+    let a = v.node_id("a").unwrap();
+    let kinds = GraphView::out_kinds(&v, a).unwrap();
+    assert!(kinds
+        .iter()
+        .all(|&k| k == strand_core::EdgeKind::Declared as u8));
+    drop(snap);
+
+    // ...and so does the compacted .strand base file itself.
+    drop(store);
+    let dir2 = dir.path().join("s.strandb");
+    let base = std::fs::read_dir(&dir2)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .find(|n| n.starts_with("base-"))
+        .unwrap();
+    let g = strand_core::Graph::open(dir2.join(base)).unwrap();
+    let a = g.node_id("a").unwrap();
+    let kinds = g.out_kinds(a).expect("base file records kinds");
+    assert!(kinds
+        .iter()
+        .all(|&k| k == strand_core::EdgeKind::Declared as u8));
+    drop(g);
+
+    // Reopen and add a delta edge on top of the kinded base: the merged
+    // view must pair base kinds with delta kinds in CSR order.
+    let store = Store::open(dir2).unwrap();
+    commit(&store, |tx| {
+        tx.add_edge("a", "d").unwrap();
+    });
+    let snap = store.begin_read().unwrap();
+    let v = snap.view();
+    let a = v.node_id("a").unwrap();
+    let d = v.node_id("d").unwrap();
+    let kinds = GraphView::out_kinds(&v, a).unwrap();
+    let targets: Vec<u32> = {
+        let mut t = Vec::new();
+        v.out_edges(a, &mut |w| t.push(w));
+        t
+    };
+    assert_eq!(targets.len(), kinds.len(), "kinds must parallel edges");
+    assert!(targets.contains(&d));
+    assert!(kinds
+        .iter()
+        .all(|&k| k == strand_core::EdgeKind::Declared as u8));
+    // in_kinds on the delta-only node reports the same tag.
+    let dk = GraphView::in_kinds(&v, d).unwrap();
+    assert_eq!(dk, vec![strand_core::EdgeKind::Declared as u8]);
+}
+
 // ---------- randomized model test ----------
 
 /// Simple model: name -> set of (dep name, weight).

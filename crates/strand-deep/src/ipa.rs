@@ -17,8 +17,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use strand_core::EdgeKind;
 use rayon::prelude::*;
+use strand_core::EdgeKind;
 use tree_sitter::{Node, Tree};
 
 /// Hard caps - the analyzer degrades to "unresolved" rather than
@@ -133,11 +133,8 @@ pub fn call_nodes<'a>(f: &'a PyFile) -> Vec<Node<'a>> {
     use tree_sitter::StreamingIterator;
     static QUERY: std::sync::OnceLock<tree_sitter::Query> = std::sync::OnceLock::new();
     let query = QUERY.get_or_init(|| {
-        tree_sitter::Query::new(
-            &tree_sitter_python::LANGUAGE.into(),
-            "(call) @call",
-        )
-        .expect("python call query")
+        tree_sitter::Query::new(&tree_sitter_python::LANGUAGE.into(), "(call) @call")
+            .expect("python call query")
     });
     let mut cursor = tree_sitter::QueryCursor::new();
     let mut out = Vec::new();
@@ -322,8 +319,7 @@ pub fn analyze_file_tree(rel: &str, text: String, tree: Tree) -> PyFile {
     };
     let root = f.tree.root_node();
     let text = f.text.clone();
-    let (mut bindings, mut consts, mut funcs) =
-        (HashMap::new(), HashMap::new(), HashMap::new());
+    let (mut bindings, mut consts, mut funcs) = (HashMap::new(), HashMap::new(), HashMap::new());
     collect_facts(root, &text, &mut bindings, &mut consts, &mut funcs);
     f.bindings = bindings;
     f.consts = consts;
@@ -476,9 +472,7 @@ fn collect_facts(
                                         let mut sc = p.walk();
                                         for d in p.children(&mut sc) {
                                             if d.kind() == "identifier" {
-                                                if let Ok(t) =
-                                                    d.utf8_text(text.as_bytes())
-                                                {
+                                                if let Ok(t) = d.utf8_text(text.as_bytes()) {
                                                     params.push(vec![t.to_string()]);
                                                 }
                                                 break;
@@ -487,14 +481,11 @@ fn collect_facts(
                                     }
                                     // `*args` / `**kwargs` bind a name
                                     // and occupy a parameter position.
-                                    "list_splat_pattern"
-                                    | "dictionary_splat_pattern" => {
+                                    "list_splat_pattern" | "dictionary_splat_pattern" => {
                                         let mut sc = p.walk();
                                         for d in p.children(&mut sc) {
                                             if d.kind() == "identifier" {
-                                                if let Ok(t) =
-                                                    d.utf8_text(text.as_bytes())
-                                                {
+                                                if let Ok(t) = d.utf8_text(text.as_bytes()) {
                                                     params.push(vec![t.to_string()]);
                                                 }
                                                 break;
@@ -517,9 +508,7 @@ fn collect_facts(
                                     is_method = true;
                                     if let Some(cn) = a
                                         .child_by_field_name("name")
-                                        .and_then(|n| {
-                                            n.utf8_text(text.as_bytes()).ok()
-                                        })
+                                        .and_then(|n| n.utf8_text(text.as_bytes()).ok())
                                     {
                                         qual_parts.push(cn.to_string());
                                     }
@@ -527,9 +516,7 @@ fn collect_facts(
                                 "function_definition" => {
                                     if let Some(fn_) = a
                                         .child_by_field_name("name")
-                                        .and_then(|n| {
-                                            n.utf8_text(text.as_bytes()).ok()
-                                        })
+                                        .and_then(|n| n.utf8_text(text.as_bytes()).ok())
                                     {
                                         qual_parts.push(fn_.to_string());
                                     }
@@ -552,10 +539,7 @@ fn collect_facts(
                         // never include it - drop that group so param
                         // indices line up with argument positions.
                         // `@staticmethod` has no receiver.
-                        if is_method
-                            && !params.is_empty()
-                            && !has_static_decorator(node, text)
-                        {
+                        if is_method && !params.is_empty() && !has_static_decorator(node, text) {
                             params.remove(0);
                         }
                         let entry = FuncInfo {
@@ -566,10 +550,7 @@ fn collect_facts(
                             is_method,
                             is_stub,
                         };
-                        funcs
-                            .entry(name.to_string())
-                            .or_default()
-                            .push(entry);
+                        funcs.entry(name.to_string()).or_default().push(entry);
                     }
                 }
             }
@@ -622,10 +603,7 @@ fn first_arg(call: Node) -> Option<Node> {
 }
 
 /// Enclosing `def` of a node -> (name, info).
-fn enclosing_func<'t>(
-    node: Node<'t>,
-    f: &PyFile,
-) -> Option<(String, FuncInfo)> {
+fn enclosing_func<'t>(node: Node<'t>, f: &PyFile) -> Option<(String, FuncInfo)> {
     let mut anc = node.parent();
     while let Some(n) = anc {
         if n.kind() == "function_definition" {
@@ -664,9 +642,8 @@ fn dyn_sites(f: &PyFile) -> Vec<DynSite> {
             if let Some(arg) = first_arg(node) {
                 if arg.kind() != "string" {
                     if let Some((func, info)) = enclosing_func(node, f) {
-                        if let Some((param, prefix, suffix)) = specifier_template(
-                            arg, &f.text, f, &info.params,
-                        )
+                        if let Some((param, prefix, suffix)) =
+                            specifier_template(arg, &f.text, f, &info.params)
                         {
                             out.push(DynSite {
                                 file_rel: f.rel.clone(),
@@ -718,8 +695,7 @@ pub fn resolve_bindings(f: &PyFile) -> RBindings {
     f.bindings
         .iter()
         .filter_map(|(local, (mk, member))| {
-            resolve_module_key(mk, &f.module)
-                .map(|m| (local.clone(), (m, member.clone())))
+            resolve_module_key(mk, &f.module).map(|m| (local.clone(), (m, member.clone())))
         })
         .collect()
 }
@@ -782,12 +758,7 @@ fn scan_py_scope(
                 if r.kind() == "call" {
                     if let Some((module, class)) = py_ctor_target(r, f, rbind, text) {
                         if let Some(var) = py_seed_lhs(l, text) {
-                            cands.push((
-                                n.start_byte() as u32,
-                                var,
-                                module,
-                                class,
-                            ));
+                            cands.push((n.start_byte() as u32, var, module, class));
                         }
                     }
                 } else if matches!(r.kind(), "list" | "set" | "dictionary") {
@@ -833,9 +804,7 @@ fn scan_py_scope(
                         }
                     }
                     if ok {
-                        if let (Some(var), Some((module, class))) =
-                            (py_seed_lhs(l, text), cls)
-                        {
+                        if let (Some(var), Some((module, class))) = (py_seed_lhs(l, text), cls) {
                             if !var.ends_with("[]") {
                                 cands.push((
                                     n.start_byte() as u32,
@@ -870,8 +839,7 @@ pub fn py_seed_lhs(node: Node, text: &str) -> Option<String> {
         "identifier" => node.utf8_text(text.as_bytes()).ok().map(|s| s.to_string()),
         "attribute" => {
             let dotted = py_dotted(node, text)?;
-            (dotted.starts_with("self.") || dotted.starts_with("cls."))
-                .then_some(dotted)
+            (dotted.starts_with("self.") || dotted.starts_with("cls.")).then_some(dotted)
         }
         // `x[i] = C()` seeds the element type under "x[]".
         "subscript" => {
@@ -934,9 +902,11 @@ pub fn py_ctor_target(
             if obj.kind() == "identifier" {
                 if let Ok(on) = obj.utf8_text(text.as_bytes()) {
                     let prefix = format!("{on}.");
-                    let is_class = f.funcs.values().flatten().any(|i| {
-                        i.is_method && i.qualname.starts_with(&prefix)
-                    });
+                    let is_class = f
+                        .funcs
+                        .values()
+                        .flatten()
+                        .any(|i| i.is_method && i.qualname.starts_with(&prefix));
                     if is_class {
                         return Some((f.module.clone(), format!("{on}.{class}")));
                     }
@@ -950,11 +920,7 @@ pub fn py_ctor_target(
 
 /// `C()` where C is a bare name: imported class -> its module,
 /// otherwise a same-file guess.
-pub fn py_name_ctor_target(
-    name: &str,
-    f: &PyFile,
-    rbind: &RBindings,
-) -> Option<(String, String)> {
+pub fn py_name_ctor_target(name: &str, f: &PyFile, rbind: &RBindings) -> Option<(String, String)> {
     match rbind.get(name) {
         // `from m import C [as x]` - member is the class name in m.
         Some((m, Some(member))) => Some((m.clone(), member.clone())),
@@ -984,9 +950,7 @@ pub fn py_ctor_seed_at(
             if let Some(hit) = extra
                 .and_then(|e| e.get(&key))
                 .and_then(|m| m.get(var))
-                .or_else(|| {
-                    f.ctor_seeds.get(&key).and_then(|m| m.get(var))
-                })
+                .or_else(|| f.ctor_seeds.get(&key).and_then(|m| m.get(var)))
             {
                 return Some(hit.clone());
             }
@@ -1150,9 +1114,7 @@ pub fn parse_all(files: &BTreeMap<String, String>) -> Vec<PyFile> {
 
 /// Build `PyFile`s from trees strand-import already parsed, in
 /// parallel. Order follows the input vec.
-pub fn parse_all_sources(
-    sources: BTreeMap<String, strand_import::scan::PySource>,
-) -> Vec<PyFile> {
+pub fn parse_all_sources(sources: BTreeMap<String, strand_import::scan::PySource>) -> Vec<PyFile> {
     sources
         .into_iter()
         .collect::<Vec<_>>()
@@ -1168,12 +1130,13 @@ pub fn analyze_parsed(parsed: &[PyFile], file_set: &BTreeSet<String>) -> IpaOutp
 
     // Phase 2: find dynamic sites shaped lit* + param + lit*,
     // in parallel per file (order preserved).
-    let sites: Vec<DynSite> = parsed
-        .par_iter()
-        .flat_map_iter(dyn_sites)
-        .collect();
+    let sites: Vec<DynSite> = parsed.par_iter().flat_map_iter(dyn_sites).collect();
     if prof {
-        eprintln!("ipa dyn_sites: {:?} ({} sites)", t_all.elapsed(), sites.len());
+        eprintln!(
+            "ipa dyn_sites: {:?} ({} sites)",
+            t_all.elapsed(),
+            sites.len()
+        );
     }
 
     // Phase 3: build the call index once - every call node resolved
@@ -1185,8 +1148,7 @@ pub fn analyze_parsed(parsed: &[PyFile], file_set: &BTreeSet<String>) -> IpaOutp
     // runs before the full `call_targets` resolution. A call whose
     // resolved func name is not in `needed` can never match a site
     // key, so skipping it loses nothing.
-    let needed: std::collections::HashSet<&str> =
-        sites.iter().map(|s| s.func.as_str()).collect();
+    let needed: std::collections::HashSet<&str> = sites.iter().map(|s| s.func.as_str()).collect();
     let per_file: Vec<Vec<((String, String), usize, usize)>> = if needed.is_empty() {
         Vec::new()
     } else {
@@ -1251,7 +1213,11 @@ pub fn analyze_parsed(parsed: &[PyFile], file_set: &BTreeSet<String>) -> IpaOutp
     for (fi, recs) in per_file.into_iter().enumerate() {
         for (target, start, end) in recs {
             let ci = calls.len();
-            calls.push(CallRec { file: fi, start, end });
+            calls.push(CallRec {
+                file: fi,
+                start,
+                end,
+            });
             index.entry(target).or_default().push(ci);
         }
     }
@@ -1310,10 +1276,7 @@ pub fn analyze_parsed(parsed: &[PyFile], file_set: &BTreeSet<String>) -> IpaOutp
                 Some(arg_node) => match eval_strset(arg_node, &caller.text, caller, 0) {
                     Some(vals) => {
                         for v in vals {
-                            candidates.insert(format!(
-                                "{}{}{}",
-                                site.prefix, v, site.suffix
-                            ));
+                            candidates.insert(format!("{}{}{}", site.prefix, v, site.suffix));
                             if candidates.len() > MAX_STRINGS {
                                 call_failed = true;
                                 break;
@@ -1336,7 +1299,11 @@ pub fn analyze_parsed(parsed: &[PyFile], file_set: &BTreeSet<String>) -> IpaOutp
                 "{}:{} ({})",
                 site.file_rel,
                 site.func,
-                if call_failed { "unresolved call sites" } else { "no call sites" }
+                if call_failed {
+                    "unresolved call sites"
+                } else {
+                    "no call sites"
+                }
             ));
             continue;
         }
@@ -1344,9 +1311,7 @@ pub fn analyze_parsed(parsed: &[PyFile], file_set: &BTreeSet<String>) -> IpaOutp
         let mut any = false;
         for cand in candidates {
             if let Some(dst) = file_of_module(&cand, &file_set) {
-                if dst != site.file_rel
-                    && seen_edges.insert((site.file_rel.clone(), dst.clone()))
-                {
+                if dst != site.file_rel && seen_edges.insert((site.file_rel.clone(), dst.clone())) {
                     edges.push((site.file_rel.clone(), dst, EdgeKind::Heuristic));
                     any = true;
                 }
@@ -1355,7 +1320,10 @@ pub fn analyze_parsed(parsed: &[PyFile], file_set: &BTreeSet<String>) -> IpaOutp
         if any {
             resolved += 1;
         } else {
-            unresolved.push(format!("{}:{} (no matching module)", site.file_rel, site.func));
+            unresolved.push(format!(
+                "{}:{} (no matching module)",
+                site.file_rel, site.func
+            ));
         }
     }
 
@@ -1400,20 +1368,34 @@ mod tests {
         let out = analyze(&f);
         assert_eq!(out.edges.len(), 2);
         assert!(out.edges.iter().all(|(_, _, k)| *k == EdgeKind::Heuristic));
-        assert!(out.edges.contains(&("loader.py".into(), "plugins/ldap.py".into(), EdgeKind::Heuristic)));
-        assert!(out.edges.contains(&("loader.py".into(), "plugins/sql.py".into(), EdgeKind::Heuristic)));
+        assert!(out.edges.contains(&(
+            "loader.py".into(),
+            "plugins/ldap.py".into(),
+            EdgeKind::Heuristic
+        )));
+        assert!(out.edges.contains(&(
+            "loader.py".into(),
+            "plugins/sql.py".into(),
+            EdgeKind::Heuristic
+        )));
         assert_eq!(out.unresolved.len(), 0);
     }
 
     #[test]
     fn aliased_from_import() {
         let f = files(&[
-            ("loader.py", "from importlib import import_module\ndef load(name):\n    import_module(name)\n"),
+            (
+                "loader.py",
+                "from importlib import import_module\ndef load(name):\n    import_module(name)\n",
+            ),
             ("app.py", "from loader import load as l\nl(\"ldap\")\n"),
             ("ldap.py", ""),
         ]);
         let out = analyze(&f);
-        assert_eq!(out.edges, vec![("loader.py".into(), "ldap.py".into(), EdgeKind::Heuristic)]);
+        assert_eq!(
+            out.edges,
+            vec![("loader.py".into(), "ldap.py".into(), EdgeKind::Heuristic)]
+        );
     }
 
     #[test]
@@ -1448,8 +1430,14 @@ mod tests {
     #[test]
     fn unresolved_variable_callsite() {
         let f = files(&[
-            ("loader.py", "from importlib import import_module\ndef load(name):\n    import_module(name)\n"),
-            ("app.py", "from loader import load\nimport sys\nload(sys.argv[1])\n"),
+            (
+                "loader.py",
+                "from importlib import import_module\ndef load(name):\n    import_module(name)\n",
+            ),
+            (
+                "app.py",
+                "from loader import load\nimport sys\nload(sys.argv[1])\n",
+            ),
             ("ldap.py", ""),
         ]);
         let out = analyze(&f);
@@ -1461,7 +1449,10 @@ mod tests {
     #[test]
     fn no_call_sites() {
         let f = files(&[
-            ("loader.py", "from importlib import import_module\ndef load(name):\n    import_module(name)\n"),
+            (
+                "loader.py",
+                "from importlib import import_module\ndef load(name):\n    import_module(name)\n",
+            ),
             ("ldap.py", ""),
         ]);
         let out = analyze(&f);
@@ -1472,8 +1463,14 @@ mod tests {
     #[test]
     fn const_arg_at_callsite() {
         let f = files(&[
-            ("loader.py", "from importlib import import_module\ndef load(name):\n    import_module(name)\n"),
-            ("app.py", "from loader import load\nWHICH = \"ldap\"\nload(WHICH)\n"),
+            (
+                "loader.py",
+                "from importlib import import_module\ndef load(name):\n    import_module(name)\n",
+            ),
+            (
+                "app.py",
+                "from loader import load\nWHICH = \"ldap\"\nload(WHICH)\n",
+            ),
             ("ldap.py", ""),
         ]);
         let out = analyze(&f);
@@ -1499,7 +1496,10 @@ mod tests {
         // import_module("literal") inside a function is Strand's job,
         // not IPA's - no DynSite should be produced.
         let f = files(&[
-            ("m.py", "from importlib import import_module\ndef f():\n    import_module(\"ldap\")\n"),
+            (
+                "m.py",
+                "from importlib import import_module\ndef f():\n    import_module(\"ldap\")\n",
+            ),
             ("ldap.py", ""),
         ]);
         let out = analyze(&f);

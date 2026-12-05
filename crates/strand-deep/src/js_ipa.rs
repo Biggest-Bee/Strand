@@ -13,8 +13,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use strand_core::EdgeKind;
 use rayon::prelude::*;
+use strand_core::EdgeKind;
 use tree_sitter::{Node, Tree};
 
 use crate::ipa::{FuncInfo, IpaOutput};
@@ -120,9 +120,15 @@ fn call_query(f: &JsFile) -> &'static tree_sitter::Query {
 }
 
 fn analyze_file_tree(rel: &str, text: String, tree: Tree) -> JsFile {
-    let (mut bindings, mut consts, mut funcs) =
-        (HashMap::new(), HashMap::new(), HashMap::new());
-    collect_facts(tree.root_node(), &text, &mut bindings, &mut consts, &mut funcs, rel);
+    let (mut bindings, mut consts, mut funcs) = (HashMap::new(), HashMap::new(), HashMap::new());
+    collect_facts(
+        tree.root_node(),
+        &text,
+        &mut bindings,
+        &mut consts,
+        &mut funcs,
+        rel,
+    );
     let ctor_seeds = collect_ctor_seeds(tree.root_node(), &text, &bindings);
     JsFile {
         rel: rel.to_string(),
@@ -210,12 +216,7 @@ fn scan_js_scope(
                 if let Some(ctor) = r.child_by_field_name("constructor") {
                     if let Some((spec, class)) = js_ctor_target(ctor, text, bindings) {
                         if let Some(var) = js_seed_lhs(l, text) {
-                            cands.push((
-                                n.start_byte() as u32,
-                                var,
-                                spec,
-                                class,
-                            ));
+                            cands.push((n.start_byte() as u32, var, spec, class));
                         }
                     }
                 }
@@ -251,16 +252,9 @@ fn scan_js_scope(
                     }
                 }
                 if ok {
-                    if let (Some(var), Some((spec, class))) =
-                        (js_seed_lhs(l, text), cls)
-                    {
+                    if let (Some(var), Some((spec, class))) = (js_seed_lhs(l, text), cls) {
                         if !var.ends_with("[]") {
-                            cands.push((
-                                n.start_byte() as u32,
-                                format!("{var}[]"),
-                                spec,
-                                class,
-                            ));
+                            cands.push((n.start_byte() as u32, format!("{var}[]"), spec, class));
                         }
                     }
                 }
@@ -348,9 +342,7 @@ pub fn ctor_seed_at(
             if let Some(hit) = extra
                 .and_then(|e| e.get(&key))
                 .and_then(|m| m.get(var))
-                .or_else(|| {
-                    f.ctor_seeds.get(&key).and_then(|m| m.get(var))
-                })
+                .or_else(|| f.ctor_seeds.get(&key).and_then(|m| m.get(var)))
             {
                 return Some(hit.clone());
             }
@@ -413,9 +405,7 @@ pub fn analyze_source(rel: &str, text: &str) -> Option<JsFile> {
 }
 
 /// Build `JsFile`s from `(rel, abs)` paths in parallel.
-pub fn analyze_files(
-    files: &[(String, std::path::PathBuf)],
-) -> Vec<(String, Option<JsFile>)> {
+pub fn analyze_files(files: &[(String, std::path::PathBuf)]) -> Vec<(String, Option<JsFile>)> {
     files
         .par_iter()
         .map(|(rel, abs)| {
@@ -467,9 +457,8 @@ fn facts_query_rel(rel: &str) -> &'static tree_sitter::Query {
     static TSX_Q: OnceLock<tree_sitter::Query> = OnceLock::new();
     const SRC: &str = "(import_statement) @n (variable_declarator) @n (function_declaration) @n (method_definition) @n";
     let lower = rel.to_lowercase();
-    let init = |lang: tree_sitter::Language| {
-        tree_sitter::Query::new(&lang, SRC).expect("js facts query")
-    };
+    let init =
+        |lang: tree_sitter::Language| tree_sitter::Query::new(&lang, SRC).expect("js facts query");
     if lower.ends_with(".tsx") {
         TSX_Q.get_or_init(|| init(tree_sitter_typescript::LANGUAGE_TSX.into()))
     } else if lower.ends_with(".ts") || lower.ends_with(".mts") || lower.ends_with(".cts") {
@@ -487,10 +476,7 @@ pub fn spec_string(node: Node, text: &str) -> Option<String> {
     let inner = raw
         .strip_prefix('"')
         .or_else(|| raw.strip_prefix('\''))
-        .and_then(|s| {
-            s.strip_suffix('"')
-                .or_else(|| s.strip_suffix('\''))
-        })?;
+        .and_then(|s| s.strip_suffix('"').or_else(|| s.strip_suffix('\'')))?;
     if inner.is_empty() {
         None
     } else {
@@ -534,8 +520,7 @@ fn collect_import(
                                 .find(|k| k.kind() == "identifier")
                             {
                                 if let Ok(t) = id.utf8_text(text.as_bytes()) {
-                                    bindings
-                                        .insert(t.to_string(), (src.clone(), None));
+                                    bindings.insert(t.to_string(), (src.clone(), None));
                                 }
                             }
                         }
@@ -548,12 +533,10 @@ fn collect_import(
                                 let imported = spec
                                     .child_by_field_name("name")
                                     .map(|nm| match nm.kind() {
-                                        "identifier" => nm
-                                            .utf8_text(text.as_bytes())
-                                            .unwrap_or("")
-                                            .to_string(),
-                                        "string" => spec_string(nm, text)
-                                            .unwrap_or_default(),
+                                        "identifier" => {
+                                            nm.utf8_text(text.as_bytes()).unwrap_or("").to_string()
+                                        }
+                                        "string" => spec_string(nm, text).unwrap_or_default(),
                                         _ => "default".to_string(),
                                     })
                                     .unwrap_or_default();
@@ -564,10 +547,7 @@ fn collect_import(
                                     .map(str::to_string)
                                     .unwrap_or_default();
                                 if !local.is_empty() && !imported.is_empty() {
-                                    bindings.insert(
-                                        local,
-                                        (src.clone(), Some(imported)),
-                                    );
+                                    bindings.insert(local, (src.clone(), Some(imported)));
                                 }
                             }
                         }
@@ -593,9 +573,7 @@ pub fn is_require_call(node: Node, text: &str) -> Option<String> {
     }
     let args = node.child_by_field_name("arguments")?;
     let mut c = args.walk();
-    let first = args
-        .children(&mut c)
-        .find(|ch| ch.is_named())?;
+    let first = args.children(&mut c).find(|ch| ch.is_named())?;
     spec_string(first, text)
 }
 
@@ -685,7 +663,9 @@ fn bind_object_pattern(
             "pair_pattern" => {
                 let key = ch.child_by_field_name("key");
                 let val = ch.child_by_field_name("value");
-                let (Some(k), Some(v)) = (key, val) else { continue };
+                let (Some(k), Some(v)) = (key, val) else {
+                    continue;
+                };
                 let member = match k.kind() {
                     "property_identifier" | "identifier" => {
                         k.utf8_text(text.as_bytes()).unwrap_or("").to_string()
@@ -695,21 +675,14 @@ fn bind_object_pattern(
                 };
                 // value may be assignment_pattern wrapping identifier.
                 let local_node = if v.kind() == "assignment_pattern" {
-                    v.children(&mut v.walk())
-                        .find(|x| x.kind() == "identifier")
+                    v.children(&mut v.walk()).find(|x| x.kind() == "identifier")
                 } else {
                     Some(v)
                 };
                 if let Some(ln) = local_node {
                     if ln.kind() == "identifier" {
-                        if let (Ok(l), true) = (
-                            ln.utf8_text(text.as_bytes()),
-                            !member.is_empty(),
-                        ) {
-                            bindings.insert(
-                                l.to_string(),
-                                (spec.to_string(), Some(member)),
-                            );
+                        if let (Ok(l), true) = (ln.utf8_text(text.as_bytes()), !member.is_empty()) {
+                            bindings.insert(l.to_string(), (spec.to_string(), Some(member)));
                         }
                     }
                 }
@@ -738,26 +711,20 @@ pub fn fn_params(node: Node, text: &str) -> Vec<Vec<String>> {
         match p.kind() {
             // TS `this` parameter: type-level only, consumes no arg.
             "this" => continue,
-            "identifier"
-            | "required_parameter"
-            | "optional_parameter"
-            | "assignment_pattern"
-            | "object_pattern"
-            | "array_pattern"
-            | "rest_pattern" => {
+            "identifier" | "required_parameter" | "optional_parameter" | "assignment_pattern"
+            | "object_pattern" | "array_pattern" | "rest_pattern" => {
                 // TS `this: Foo` parameter: the binding target itself
                 // is `this`, which consumes no call argument. Only
                 // check the binding position - `a = this.x` is a
                 // normal param whose default mentions `this`.
-                let is_this = if p.kind() == "required_parameter"
-                    || p.kind() == "optional_parameter"
-                {
-                    p.children(&mut p.walk())
-                        .find(|ch| ch.is_named())
-                        .is_some_and(|ch| ch.kind() == "this")
-                } else {
-                    false
-                };
+                let is_this =
+                    if p.kind() == "required_parameter" || p.kind() == "optional_parameter" {
+                        p.children(&mut p.walk())
+                            .find(|ch| ch.is_named())
+                            .is_some_and(|ch| ch.kind() == "this")
+                    } else {
+                        false
+                    };
                 if is_this {
                     continue;
                 }
@@ -905,9 +872,7 @@ fn expr_parts(node: Node, text: &str, f: &JsFile, depth: usize) -> Option<Vec<Pa
         "binary_expression" | "concatenation" => {
             // tree-sitter-javascript uses binary_expression with
             // operator "+".
-            let is_plus = node
-                .children(&mut node.walk())
-                .any(|c| c.kind() == "+");
+            let is_plus = node.children(&mut node.walk()).any(|c| c.kind() == "+");
             if !is_plus {
                 return None;
             }
@@ -919,9 +884,7 @@ fn expr_parts(node: Node, text: &str, f: &JsFile, depth: usize) -> Option<Vec<Pa
         }
         "template_string" => template_parts(node, text, f, depth),
         "parenthesized_expression" => {
-            let inner = node
-                .children(&mut node.walk())
-                .find(|c| c.is_named())?;
+            let inner = node.children(&mut node.walk()).find(|c| c.is_named())?;
             expr_parts(inner, text, f, depth + 1)
         }
         _ => None,
@@ -941,9 +904,7 @@ fn template_parts(node: Node, text: &str, f: &JsFile, depth: usize) -> Option<Ve
                 }
             }
             "template_substitution" => {
-                let inner = ch
-                    .children(&mut ch.walk())
-                    .find(|x| x.is_named())?;
+                let inner = ch.children(&mut ch.walk()).find(|x| x.is_named())?;
                 let parts = expr_parts(inner, text, f, depth + 1)?;
                 out.extend(parts);
             }
@@ -967,9 +928,7 @@ fn eval_strset(node: Node, text: &str, f: &JsFile, depth: usize) -> Option<BTree
             f.consts.get(name).map(|s| BTreeSet::from([s.clone()]))
         }
         "binary_expression" => {
-            let is_plus = node
-                .children(&mut node.walk())
-                .any(|c| c.kind() == "+");
+            let is_plus = node.children(&mut node.walk()).any(|c| c.kind() == "+");
             if !is_plus {
                 return None;
             }
@@ -997,9 +956,7 @@ fn eval_strset(node: Node, text: &str, f: &JsFile, depth: usize) -> Option<BTree
                         acc.push_str(ch.utf8_text(text.as_bytes()).ok()?);
                     }
                     "template_substitution" => {
-                        let inner = ch
-                            .children(&mut ch.walk())
-                            .find(|x| x.is_named())?;
+                        let inner = ch.children(&mut ch.walk()).find(|x| x.is_named())?;
                         let vals = eval_strset(inner, text, f, depth + 1)?;
                         if vals.len() != 1 {
                             return None;
@@ -1012,9 +969,7 @@ fn eval_strset(node: Node, text: &str, f: &JsFile, depth: usize) -> Option<BTree
             Some(BTreeSet::from([acc]))
         }
         "parenthesized_expression" => {
-            let inner = node
-                .children(&mut node.walk())
-                .find(|c| c.is_named())?;
+            let inner = node.children(&mut node.walk()).find(|c| c.is_named())?;
             eval_strset(inner, text, f, depth + 1)
         }
         _ => None,
@@ -1083,7 +1038,9 @@ fn is_dyn_call(call: Node, text: &str) -> bool {
     }
     // `require(expr)`.
     func.kind() == "identifier"
-        && func.utf8_text(text.as_bytes()).is_ok_and(|t| t == "require")
+        && func
+            .utf8_text(text.as_bytes())
+            .is_ok_and(|t| t == "require")
 }
 
 fn first_arg(call: Node) -> Option<Node> {
@@ -1111,9 +1068,7 @@ pub fn enclosing_func<'t>(node: Node<'t>, f: &'t JsFile) -> Option<(String, Func
                     .and_then(|v| {
                         v.iter()
                             .rev()
-                            .find(|i| {
-                                i.start <= n.start_byte() && n.end_byte() <= i.end
-                            })
+                            .find(|i| i.start <= n.start_byte() && n.end_byte() <= i.end)
                             .or_else(|| v.last())
                             .cloned()
                     })
@@ -1128,9 +1083,7 @@ pub fn enclosing_func<'t>(node: Node<'t>, f: &'t JsFile) -> Option<(String, Func
                         "variable_declarator" => {
                             if let Some(nm) = u.child_by_field_name("name") {
                                 if nm.kind() == "identifier" {
-                                    if let Ok(name) =
-                                        nm.utf8_text(f.text.as_bytes())
-                                    {
+                                    if let Ok(name) = nm.utf8_text(f.text.as_bytes()) {
                                         let name = name.to_string();
                                         return f
                                             .funcs
@@ -1144,9 +1097,7 @@ pub fn enclosing_func<'t>(node: Node<'t>, f: &'t JsFile) -> Option<(String, Func
                         }
                         "pair" => {
                             if let Some(k) = u.child_by_field_name("key") {
-                                if let Ok(name) =
-                                    k.utf8_text(f.text.as_bytes())
-                                {
+                                if let Ok(name) = k.utf8_text(f.text.as_bytes()) {
                                     return f
                                         .funcs
                                         .get(name)
@@ -1156,8 +1107,10 @@ pub fn enclosing_func<'t>(node: Node<'t>, f: &'t JsFile) -> Option<(String, Func
                             }
                             return None;
                         }
-                        "function_declaration" | "method_definition"
-                        | "statement_block" | "program" => break,
+                        "function_declaration"
+                        | "method_definition"
+                        | "statement_block"
+                        | "program" => break,
                         _ => up = u.parent(),
                     }
                 }
@@ -1189,9 +1142,7 @@ fn dyn_sites(f: &JsFile) -> Vec<DynSite> {
         let Some((func, info)) = enclosing_func(node, f) else {
             continue;
         };
-        if let Some((param, prefix, suffix)) =
-            specifier_template(arg, &f.text, f, &info.params)
-        {
+        if let Some((param, prefix, suffix)) = specifier_template(arg, &f.text, f, &info.params) {
             out.push(DynSite {
                 file_rel: f.rel.clone(),
                 module: f.rel.clone(),
@@ -1213,10 +1164,7 @@ fn dyn_sites(f: &JsFile) -> Vec<DynSite> {
 /// specs try project-root relative.
 pub fn resolve_spec(importer_rel: &str, spec: &str, names: &BTreeSet<String>) -> Option<String> {
     use strand_import::scan::{normalize_rel, resolve_js};
-    let parent = importer_rel
-        .rsplit_once('/')
-        .map(|(d, _)| d)
-        .unwrap_or("");
+    let parent = importer_rel.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
     if spec.starts_with('.') {
         let norm = normalize_rel(parent, spec)?;
         return resolve_js(names, &norm);
@@ -1335,11 +1283,14 @@ pub fn analyze_js_parsed(parsed: &[JsFile], file_set: &BTreeSet<String>) -> IpaO
 
     let sites: Vec<DynSite> = parsed.par_iter().flat_map_iter(dyn_sites).collect();
     if prof {
-        eprintln!("js ipa dyn_sites: {:?} ({} sites)", t_all.elapsed(), sites.len());
+        eprintln!(
+            "js ipa dyn_sites: {:?} ({} sites)",
+            t_all.elapsed(),
+            sites.len()
+        );
     }
 
-    let needed: std::collections::HashSet<&str> =
-        sites.iter().map(|s| s.func.as_str()).collect();
+    let needed: std::collections::HashSet<&str> = sites.iter().map(|s| s.func.as_str()).collect();
     let per_file: Vec<Vec<((String, String), usize, usize)>> = if needed.is_empty() {
         Vec::new()
     } else {
@@ -1358,8 +1309,7 @@ pub fn analyze_js_parsed(parsed: &[JsFile], file_set: &BTreeSet<String>) -> IpaO
                 if file_needed.is_empty() {
                     return Vec::new();
                 }
-                let mut rbind: HashMap<String, (String, Option<String>)> =
-                    HashMap::new();
+                let mut rbind: HashMap<String, (String, Option<String>)> = HashMap::new();
                 for (local, (spec, member)) in &f.bindings {
                     rbind.insert(local.clone(), (spec.clone(), member.clone()));
                 }
@@ -1401,7 +1351,11 @@ pub fn analyze_js_parsed(parsed: &[JsFile], file_set: &BTreeSet<String>) -> IpaO
     for (fi, recs) in per_file.into_iter().enumerate() {
         for (target, start, end) in recs {
             let ci = calls.len();
-            calls.push(CallRec { file: fi, start, end });
+            calls.push(CallRec {
+                file: fi,
+                start,
+                end,
+            });
             index.entry(target).or_default().push(ci);
         }
     }
@@ -1419,12 +1373,7 @@ pub fn analyze_js_parsed(parsed: &[JsFile], file_set: &BTreeSet<String>) -> IpaO
         let Some(func_params) = site_file
             .funcs
             .get(&site.func)
-            .and_then(|v| {
-                v.iter()
-                    .rev()
-                    .find(|i| !i.is_stub)
-                    .or_else(|| v.last())
-            })
+            .and_then(|v| v.iter().rev().find(|i| !i.is_stub).or_else(|| v.last()))
             .map(|i| &i.params)
         else {
             unresolved.push(format!("{}:{} (no signature)", site.file_rel, site.func));
@@ -1463,10 +1412,7 @@ pub fn analyze_js_parsed(parsed: &[JsFile], file_set: &BTreeSet<String>) -> IpaO
                 Some(arg_node) => match eval_strset(arg_node, &caller.text, caller, 0) {
                     Some(vals) => {
                         for v in vals {
-                            candidates.insert(format!(
-                                "{}{}{}",
-                                site.prefix, v, site.suffix
-                            ));
+                            candidates.insert(format!("{}{}{}", site.prefix, v, site.suffix));
                             if candidates.len() > MAX_STRINGS {
                                 call_failed = true;
                                 break;
@@ -1487,7 +1433,11 @@ pub fn analyze_js_parsed(parsed: &[JsFile], file_set: &BTreeSet<String>) -> IpaO
                 "{}:{} ({})",
                 site.file_rel,
                 site.func,
-                if call_failed { "unresolved call sites" } else { "no call sites" }
+                if call_failed {
+                    "unresolved call sites"
+                } else {
+                    "no call sites"
+                }
             ));
             continue;
         }
@@ -1495,9 +1445,7 @@ pub fn analyze_js_parsed(parsed: &[JsFile], file_set: &BTreeSet<String>) -> IpaO
         let mut any = false;
         for cand in candidates {
             if let Some(dst) = resolve_candidate(&site.file_rel, &cand, file_set) {
-                if dst != site.file_rel
-                    && seen_edges.insert((site.file_rel.clone(), dst.clone()))
-                {
+                if dst != site.file_rel && seen_edges.insert((site.file_rel.clone(), dst.clone())) {
                     edges.push((site.file_rel.clone(), dst, EdgeKind::Heuristic));
                     any = true;
                 }
@@ -1506,7 +1454,10 @@ pub fn analyze_js_parsed(parsed: &[JsFile], file_set: &BTreeSet<String>) -> IpaO
         if any {
             resolved += 1;
         } else {
-            unresolved.push(format!("{}:{} (no matching module)", site.file_rel, site.func));
+            unresolved.push(format!(
+                "{}:{} (no matching module)",
+                site.file_rel, site.func
+            ));
         }
     }
 
@@ -1548,39 +1499,81 @@ mod tests {
             ("plugins/ldap.js", ""),
             ("plugins/sql.js", ""),
         ]);
-        assert_eq!(out.edges.len(), 2, "edges: {:?} unres: {:?}", out.edges, out.unresolved);
+        assert_eq!(
+            out.edges.len(),
+            2,
+            "edges: {:?} unres: {:?}",
+            out.edges,
+            out.unresolved
+        );
         assert!(out.edges.iter().all(|(_, _, k)| *k == EdgeKind::Heuristic));
     }
 
     #[test]
     fn es_dynamic_import_template() {
         let (out, _) = analyze(&[
-            ("loader.js", "export function load(name){\n  return import(`./plugins/${name}.js`);\n}\n"),
-            ("app.js", "import {load} from './loader.js';\nload('ldap');\n"),
+            (
+                "loader.js",
+                "export function load(name){\n  return import(`./plugins/${name}.js`);\n}\n",
+            ),
+            (
+                "app.js",
+                "import {load} from './loader.js';\nload('ldap');\n",
+            ),
             ("plugins/ldap.js", ""),
         ]);
-        assert_eq!(out.edges.len(), 1, "edges: {:?} unres: {:?}", out.edges, out.unresolved);
+        assert_eq!(
+            out.edges.len(),
+            1,
+            "edges: {:?} unres: {:?}",
+            out.edges,
+            out.unresolved
+        );
         assert_eq!(out.edges[0].1, "plugins/ldap.js");
     }
 
     #[test]
     fn namespace_member_call() {
         let (out, _) = analyze(&[
-            ("loader.js", "export function load(name){\n  return import('./plugins/' + name);\n}\n"),
-            ("app.js", "import * as l from './loader.js';\nl.load('ldap');\n"),
+            (
+                "loader.js",
+                "export function load(name){\n  return import('./plugins/' + name);\n}\n",
+            ),
+            (
+                "app.js",
+                "import * as l from './loader.js';\nl.load('ldap');\n",
+            ),
             ("plugins/ldap.js", ""),
         ]);
-        assert_eq!(out.edges.len(), 1, "edges: {:?} unres: {:?}", out.edges, out.unresolved);
+        assert_eq!(
+            out.edges.len(),
+            1,
+            "edges: {:?} unres: {:?}",
+            out.edges,
+            out.unresolved
+        );
     }
 
     #[test]
     fn ts_file_and_arrow() {
         let (out, _) = analyze(&[
-            ("src/loader.ts", "export const load = (name: string) => import('./plugins/' + name);\n"),
-            ("src/app.ts", "import {load} from './loader';\nload('ldap');\n"),
+            (
+                "src/loader.ts",
+                "export const load = (name: string) => import('./plugins/' + name);\n",
+            ),
+            (
+                "src/app.ts",
+                "import {load} from './loader';\nload('ldap');\n",
+            ),
             ("src/plugins/ldap.ts", ""),
         ]);
-        assert_eq!(out.edges.len(), 1, "edges: {:?} unres: {:?}", out.edges, out.unresolved);
+        assert_eq!(
+            out.edges.len(),
+            1,
+            "edges: {:?} unres: {:?}",
+            out.edges,
+            out.unresolved
+        );
         assert_eq!(out.edges[0].1, "src/plugins/ldap.ts");
     }
 
@@ -1604,14 +1597,23 @@ mod tests {
             ("app.js", "const {load} = require('./loader');\nload('ldap');\n"),
             ("plugins/ldap.js", ""),
         ]);
-        assert_eq!(out.edges.len(), 1, "edges: {:?} unres: {:?}", out.edges, out.unresolved);
+        assert_eq!(
+            out.edges.len(),
+            1,
+            "edges: {:?} unres: {:?}",
+            out.edges,
+            out.unresolved
+        );
         assert_eq!(out.edges[0].1, "plugins/ldap.js");
     }
 
     #[test]
     fn no_call_sites() {
         let (out, _) = analyze(&[
-            ("loader.js", "function load(name){\n  return require('./plugins/' + name);\n}\n"),
+            (
+                "loader.js",
+                "function load(name){\n  return require('./plugins/' + name);\n}\n",
+            ),
             ("plugins/ldap.js", ""),
         ]);
         assert!(out.edges.is_empty());

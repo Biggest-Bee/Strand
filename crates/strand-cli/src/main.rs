@@ -72,6 +72,11 @@ enum Commands {
     Check(CheckArgs),
     /// Diff two .strand graphs: nodes/edges added or removed.
     Diff(DiffArgs),
+    /// Watch a project directory: rescan on file changes and report
+    /// which nodes gained or lost edges plus each changed file's blast
+    /// radius (transitive dependents). The CLI slice of live "what
+    /// breaks" feedback while coding.
+    Watch(WatchArgs),
 }
 
 #[derive(Clone, Copy, ValueEnum, PartialEq, Eq, Debug)]
@@ -198,6 +203,20 @@ struct ScanArgs {
     /// imports) come from these files.
     #[arg(long = "import")]
     imports: Vec<PathBuf>,
+}
+
+#[derive(Parser)]
+struct WatchArgs {
+    /// Project directory to watch (default: current directory).
+    #[arg(default_value = ".")]
+    dir: PathBuf,
+    /// Language(s) to scan (default: all).
+    #[arg(long, value_enum, default_value_t = ScanLang::All)]
+    lang: ScanLang,
+    /// Poll interval in milliseconds (changes are debounced: a rescan
+    /// only runs once the file set is stable for one interval).
+    #[arg(long, default_value_t = 700)]
+    interval_ms: u64,
 }
 
 #[derive(Parser)]
@@ -525,6 +544,7 @@ fn run(cmd: Commands) -> strand_core::Result<()> {
         Commands::Export(a) => cmd_export(a),
         Commands::Check(a) => cmd_check(a),
         Commands::Diff(a) => cmd_diff(a),
+        Commands::Watch(a) => cmd_watch(a),
     }
 }
 
@@ -664,10 +684,8 @@ fn cmd_trace(a: TraceArgs) -> strand_core::Result<()> {
         PathBuf::from(format!("{name}.strand"))
     });
     use strand_import::scan::Lang;
-    let scan = strand_import::scan::scan_project(
-        &root,
-        &[Lang::Rust, Lang::Python, Lang::Js, Lang::Go],
-    )?;
+    let scan =
+        strand_import::scan::scan_project(&root, &[Lang::Rust, Lang::Python, Lang::Js, Lang::Go])?;
     for w in &scan.warnings {
         eprintln!("warning: {w}");
     }
@@ -979,11 +997,10 @@ fn cmd_deep(a: DeepArgs) -> strand_core::Result<()> {
         .filter(|n| n.to_lowercase().ends_with(".rs"))
         .map(|n| (n.clone(), root.join(n)))
         .collect();
-    let rs_parsed: Vec<deep::rust_deep::RsFile> =
-        deep::rust_deep::analyze_files(&rs_files)
-            .into_iter()
-            .filter_map(|(_, f)| f)
-            .collect();
+    let rs_parsed: Vec<deep::rust_deep::RsFile> = deep::rust_deep::analyze_files(&rs_files)
+        .into_iter()
+        .filter_map(|(_, f)| f)
+        .collect();
 
     if a.analyze {
         let model = match &a.models {
@@ -993,12 +1010,9 @@ fn cmd_deep(a: DeepArgs) -> strand_core::Result<()> {
                     .get("python")
                     .cloned()
                     .or_else(|| models::python_default().ok())
-                    .ok_or_else(|| {
-                        strand_core::Error::Usage("no python model".to_string())
-                    })?
+                    .ok_or_else(|| strand_core::Error::Usage("no python model".to_string()))?
             }
-            None => models::python_default()
-                .map_err(strand_core::Error::Usage)?,
+            None => models::python_default().map_err(strand_core::Error::Usage)?,
         };
         let t1 = std::time::Instant::now();
         let sol = solver::solve(&parsed, &model);
@@ -1011,11 +1025,7 @@ fn cmd_deep(a: DeepArgs) -> strand_core::Result<()> {
             sol.stats.findings,
             t1.elapsed()
         );
-        let unknown_funcs = sol
-            .summaries
-            .values()
-            .filter(|s| s.touches_unknown)
-            .count();
+        let unknown_funcs = sol.summaries.values().filter(|s| s.touches_unknown).count();
         eprintln!(
             "blind spots: {} functions touched unresolvable calls; {} param-flow sinks pending instantiation",
             unknown_funcs,
@@ -1045,19 +1055,15 @@ fn cmd_deep(a: DeepArgs) -> strand_core::Result<()> {
         if !js_parsed.is_empty() {
             let js_model = match &a.models {
                 Some(dir) => {
-                    let models = models::load_dir(dir)
-                        .map_err(strand_core::Error::Usage)?;
+                    let models = models::load_dir(dir).map_err(strand_core::Error::Usage)?;
                     models
                         .get("js")
                         .or_else(|| models.get("javascript"))
                         .cloned()
                         .or_else(|| models::js_default().ok())
-                        .ok_or_else(|| {
-                            strand_core::Error::Usage("no js model".to_string())
-                        })?
+                        .ok_or_else(|| strand_core::Error::Usage("no js model".to_string()))?
                 }
-                None => models::js_default()
-                    .map_err(strand_core::Error::Usage)?,
+                None => models::js_default().map_err(strand_core::Error::Usage)?,
             };
             let t_js = std::time::Instant::now();
             let jsol = deep::solver_js::solve_js(&js_parsed, &js_names, &js_model);
@@ -1091,22 +1097,17 @@ fn cmd_deep(a: DeepArgs) -> strand_core::Result<()> {
             if let Some(mods) = &go_mods {
                 let go_model = match &a.models {
                     Some(dir) => {
-                        let models = models::load_dir(dir)
-                            .map_err(strand_core::Error::Usage)?;
+                        let models = models::load_dir(dir).map_err(strand_core::Error::Usage)?;
                         models
                             .get("go")
                             .cloned()
                             .or_else(|| models::go_default().ok())
-                            .ok_or_else(|| {
-                                strand_core::Error::Usage("no go model".to_string())
-                            })?
+                            .ok_or_else(|| strand_core::Error::Usage("no go model".to_string()))?
                     }
-                    None => models::go_default()
-                        .map_err(strand_core::Error::Usage)?,
+                    None => models::go_default().map_err(strand_core::Error::Usage)?,
                 };
                 let t_go = std::time::Instant::now();
-                let gosol =
-                    deep::solver_go::solve_go(&go_parsed, mods, &go_model);
+                let gosol = deep::solver_go::solve_go(&go_parsed, mods, &go_model);
                 eprintln!(
                     "go solve: {} functions, {} SCCs ({} cyclic), {} iters, {} findings ({:.1?})",
                     gosol.stats.functions,
@@ -1137,19 +1138,15 @@ fn cmd_deep(a: DeepArgs) -> strand_core::Result<()> {
         if !rs_parsed.is_empty() {
             let rs_model = match &a.models {
                 Some(dir) => {
-                    let models = models::load_dir(dir)
-                        .map_err(strand_core::Error::Usage)?;
+                    let models = models::load_dir(dir).map_err(strand_core::Error::Usage)?;
                     models
                         .get("rust")
                         .or_else(|| models.get("rs"))
                         .cloned()
                         .or_else(|| models::rust_default().ok())
-                        .ok_or_else(|| {
-                            strand_core::Error::Usage("no rust model".to_string())
-                        })?
+                        .ok_or_else(|| strand_core::Error::Usage("no rust model".to_string()))?
                 }
-                None => models::rust_default()
-                    .map_err(strand_core::Error::Usage)?,
+                None => models::rust_default().map_err(strand_core::Error::Usage)?,
             };
             let t_rs = std::time::Instant::now();
             let rssol = deep::solver_rs::solve_rs(&rs_parsed, &rs_model);
@@ -2146,6 +2143,241 @@ fn cmd_check(a: CheckArgs) -> strand_core::Result<()> {
         )));
     }
     Ok(())
+}
+
+// ---------- watch ----------
+
+/// `(rel_path -> (len, mtime_ms))` for every file under `root`, skipping
+/// the same directories the scanners skip. Any manifest, lockfile, or
+/// source edit shows up here because `scan_project` consumes all of
+/// them.
+fn watch_signature(root: &Path) -> BTreeMap<String, (u64, u64)> {
+    fn rec(dir: &Path, root: &Path, out: &mut BTreeMap<String, (u64, u64)>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_dir() {
+                let name = e.file_name();
+                if strand_import::scan::SKIP_DIRS.contains(&name.to_string_lossy().as_ref()) {
+                    continue;
+                }
+                rec(&p, root, out);
+            } else if ft.is_file() {
+                let Ok(md) = e.metadata() else { continue };
+                let mtime = md
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                let rel = p
+                    .strip_prefix(root)
+                    .unwrap_or(&p)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                out.insert(rel, (md.len(), mtime));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    rec(root, root, &mut out);
+    out
+}
+
+/// Node/edge sets from one scan, kept for diffing between rebuilds.
+struct WatchScan {
+    nodes: BTreeSet<String>,
+    edges: BTreeSet<(String, String)>,
+}
+
+/// Rescan `root` and materialize the graph at `tmp` so impact queries
+/// can run on it. The caller must drop any previous `Graph` on `tmp`
+/// first (the mmap would block the rewrite on Windows).
+fn watch_rebuild(
+    root: &Path,
+    langs: &[strand_import::scan::Lang],
+    tmp: &Path,
+) -> strand_core::Result<(WatchScan, Graph)> {
+    let scan = strand_import::scan::scan_project(root, langs)?;
+    let nodes: BTreeSet<String> = scan.nodes.iter().cloned().collect();
+    let edges: BTreeSet<(String, String)> = scan
+        .edges
+        .iter()
+        .map(|(s, d, _, _)| (s.clone(), d.clone()))
+        .collect();
+    let mut b = GraphBuilder::new();
+    for n in &scan.nodes {
+        b.add_node(n.clone());
+    }
+    for w in &scan.warnings {
+        b.add_warning(w.clone());
+    }
+    strand_import::fill_builder(scan.edges, &mut b)?;
+    let bytes = b.encode()?;
+    std::fs::write(tmp, &bytes)?;
+    let g = Graph::open(tmp)?;
+    Ok((WatchScan { nodes, edges }, g))
+}
+
+/// Print the diff between two scans plus the blast radius of every
+/// changed file that is a graph node.
+fn watch_report(prev: &WatchScan, cur: &WatchScan, changed: &[String], g: &Graph) {
+    let n_add: Vec<&String> = cur.nodes.difference(&prev.nodes).collect();
+    let n_del: Vec<&String> = prev.nodes.difference(&cur.nodes).collect();
+    let e_add: Vec<&(String, String)> = cur.edges.difference(&prev.edges).collect();
+    let e_del: Vec<&(String, String)> = prev.edges.difference(&cur.edges).collect();
+    println!(
+        "--- {} file(s) changed: nodes +{} -{}, edges +{} -{} ---",
+        changed.len(),
+        n_add.len(),
+        n_del.len(),
+        e_add.len(),
+        e_del.len()
+    );
+    let show = |label: &str, items: &[String]| {
+        for i in items.iter().take(8) {
+            println!("  {label} {i}");
+        }
+        if items.len() > 8 {
+            println!("  {label} ... and {} more", items.len() - 8);
+        }
+    };
+    show(
+        "+node",
+        &n_add.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+    );
+    show(
+        "-node",
+        &n_del.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+    );
+    let ea: Vec<String> = e_add.iter().map(|(s, d)| format!("{s} -> {d}")).collect();
+    let ed: Vec<String> = e_del.iter().map(|(s, d)| format!("{s} -> {d}")).collect();
+    show("+edge", &ea);
+    show("-edge", &ed);
+
+    // Blast radius: for each changed file that is a node, count its
+    // transitive dependents on the fresh graph. Capped so a mass
+    // rename can't stall the watcher.
+    let mut impact: Vec<(usize, &str)> = Vec::new();
+    for f in changed.iter().take(200) {
+        if let Some(id) = g.node_id(f) {
+            let depths = algo::bfs(g, &[id], Dir::In, None);
+            let c = depths
+                .iter()
+                .filter(|&&d| d != algo::UNVISITED)
+                .count()
+                .saturating_sub(1);
+            impact.push((c, f.as_str()));
+        }
+    }
+    if !impact.is_empty() {
+        impact.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+        println!("  blast radius (transitive dependents):");
+        for (c, name) in impact.iter().take(10) {
+            println!("    {c:>7}  {name}");
+        }
+        if impact.len() > 10 {
+            println!("    ... and {} more", impact.len() - 10);
+        }
+    }
+    if changed.len() > 200 {
+        println!("  (impact checked for first 200 changed files only)");
+    }
+}
+
+fn cmd_watch(a: WatchArgs) -> strand_core::Result<()> {
+    let root = if a.dir.is_file() {
+        scan_root_for(&a.dir)
+    } else {
+        a.dir.clone()
+    };
+    use strand_import::scan::Lang;
+    let langs: Vec<Lang> = match a.lang {
+        ScanLang::Rust => vec![Lang::Rust],
+        ScanLang::Python => vec![Lang::Python],
+        ScanLang::Js => vec![Lang::Js],
+        ScanLang::Go => vec![Lang::Go],
+        ScanLang::All => vec![Lang::Rust, Lang::Python, Lang::Js, Lang::Go],
+    };
+    // Sweep graphs left behind by killed watch runs, then use a
+    // NamedTempFile so a graceful exit deletes ours too. Delete
+    // failures are fine: a live watcher's file is locked on Windows,
+    // and on Unix the unlink leaves the mmap valid.
+    if let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) {
+        for e in rd.flatten() {
+            let n = e.file_name();
+            let n = n.to_string_lossy();
+            if n.starts_with("strand-watch-") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    let tmp_guard = tempfile::Builder::new()
+        .prefix("strand-watch-")
+        .suffix(".strand")
+        .tempfile()?;
+    let tmp = tmp_guard.path().to_path_buf();
+    let interval = std::time::Duration::from_millis(a.interval_ms.clamp(50, 60_000));
+
+    let mut stable = watch_signature(&root);
+    let (ws, g) = watch_rebuild(&root, &langs, &tmp)?;
+    println!(
+        "baseline: {} nodes, {} edges - watching {} (ctrl+c to stop)",
+        ws.nodes.len(),
+        ws.edges.len(),
+        root.display()
+    );
+    let mut prev = Some(ws);
+    drop(g);
+
+    // Debounce: a change must produce the same signature on two
+    // consecutive polls before we rescan, so multi-file saves don't
+    // trigger a rebuild per write.
+    let mut pending: Option<BTreeMap<String, (u64, u64)>> = None;
+    loop {
+        std::thread::sleep(interval);
+        let cur = watch_signature(&root);
+        if cur == stable {
+            pending = None;
+            continue;
+        }
+        match &pending {
+            Some(p) if *p == cur => {}
+            _ => {
+                pending = Some(cur);
+                continue;
+            }
+        }
+        pending = None;
+
+        let mut changed: Vec<String> = Vec::new();
+        for (k, v) in &cur {
+            if stable.get(k) != Some(v) {
+                changed.push(k.clone());
+            }
+        }
+        for k in stable.keys() {
+            if !cur.contains_key(k) {
+                changed.push(k.clone());
+            }
+        }
+        stable = cur;
+        changed.sort();
+
+        match watch_rebuild(&root, &langs, &tmp) {
+            Ok((ws, g)) => {
+                if let Some(p) = &prev {
+                    watch_report(p, &ws, &changed, &g);
+                }
+                prev = Some(ws);
+                drop(g);
+            }
+            Err(e) => eprintln!("strand watch: rescan failed: {e}"),
+        }
+    }
 }
 
 #[cfg(test)]

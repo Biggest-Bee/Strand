@@ -5,7 +5,7 @@ offline `.strand` graph storage, impact/blast-radius queries, deep
 interprocedural analysis (`strand deep`), a desktop GUI, and agent
 skills for CLI-driven use.
 
-## Done(uncommited as it is in testing)
+## Done
 
 - **CI/GitHub Action integration** - `action.yml` at the repo root is a
   composite GitHub Action: it downloads the matching prebuilt release

@@ -46,12 +46,13 @@ pub trait GraphView: Send + Sync {
 
     /// Edge-kind tags parallel to `out_edges` iteration order, if the
     /// backing store records them. `None` = all edges are `Static`.
-    fn out_kinds(&self, _id: u32) -> Option<&[u8]> {
+    /// Owned because merged views (base+delta) cannot lend a slice.
+    fn out_kinds(&self, _id: u32) -> Option<Vec<u8>> {
         None
     }
 
     /// Edge-kind tags parallel to `in_edges` iteration order.
-    fn in_kinds(&self, _id: u32) -> Option<&[u8]> {
+    fn in_kinds(&self, _id: u32) -> Option<Vec<u8>> {
         None
     }
 }
@@ -97,13 +98,13 @@ impl GraphView for crate::Graph {
     }
 
     #[inline]
-    fn out_kinds(&self, id: u32) -> Option<&[u8]> {
-        crate::Graph::out_kinds(self, id)
+    fn out_kinds(&self, id: u32) -> Option<Vec<u8>> {
+        crate::Graph::out_kinds(self, id).map(|s| s.to_vec())
     }
 
     #[inline]
-    fn in_kinds(&self, id: u32) -> Option<&[u8]> {
-        crate::Graph::in_kinds(self, id)
+    fn in_kinds(&self, id: u32) -> Option<Vec<u8>> {
+        crate::Graph::in_kinds(self, id).map(|s| s.to_vec())
     }
 }
 
@@ -138,7 +139,10 @@ impl<T: GraphView + ?Sized> GraphView for ConfidenceView<'_, T> {
         let kinds = self.inner.out_kinds(id);
         let mut i = 0usize;
         self.inner.out_edges(id, &mut |w| {
-            let tag = kinds.and_then(|ks| ks.get(i).copied()).unwrap_or(4);
+            let tag = kinds
+                .as_ref()
+                .and_then(|ks| ks.get(i).copied())
+                .unwrap_or(4);
             if crate::EdgeKind::from_tag(tag).confidence() >= self.min {
                 f(w);
             }
@@ -150,7 +154,10 @@ impl<T: GraphView + ?Sized> GraphView for ConfidenceView<'_, T> {
         let kinds = self.inner.in_kinds(id);
         let mut i = 0usize;
         self.inner.in_edges(id, &mut |w| {
-            let tag = kinds.and_then(|ks| ks.get(i).copied()).unwrap_or(4);
+            let tag = kinds
+                .as_ref()
+                .and_then(|ks| ks.get(i).copied())
+                .unwrap_or(4);
             if crate::EdgeKind::from_tag(tag).confidence() >= self.min {
                 f(w);
             }
@@ -167,12 +174,12 @@ impl<T: GraphView + ?Sized> GraphView for ConfidenceView<'_, T> {
     // exposing them here would mis-pair kinds with the filtered edge
     // stream, so report "no kind data" instead.
     #[inline]
-    fn out_kinds(&self, _id: u32) -> Option<&[u8]> {
+    fn out_kinds(&self, _id: u32) -> Option<Vec<u8>> {
         None
     }
 
     #[inline]
-    fn in_kinds(&self, _id: u32) -> Option<&[u8]> {
+    fn in_kinds(&self, _id: u32) -> Option<Vec<u8>> {
         None
     }
 }

@@ -134,9 +134,10 @@ impl Graph {
             if offs.is_empty() {
                 return Err(Error::Invalid("empty offsets section".into()));
             }
-            // Monotonic non-decreasing.
-            if offs.windows(2).any(|w| w[0] > w[1]) {
-                return Err(Error::Invalid("offsets not monotonic".into()));
+            // Monotonic non-decreasing, starting at 0 so no leading
+            // edges/names are silently skipped.
+            if offs.first() != Some(&0) || offs.windows(2).any(|w| w[0] > w[1]) {
+                return Err(Error::Invalid("offsets not monotonic from 0".into()));
             }
         }
         let fwd = self.u64s(format::sec::FWD_OFFSETS)?;
@@ -194,13 +195,16 @@ impl Graph {
             return Ok((None, None));
         }
         let payload_len = read_u64(&self.mmap, off)? as usize;
-        if payload_len + 8 > len {
+        let Some(payload_end) = off.checked_add(8).and_then(|p| p.checked_add(payload_len)) else {
+            return Ok((None, None));
+        };
+        if payload_len.checked_add(8).map_or(true, |pl| pl > len) || payload_end > off + len {
             return Ok((None, None)); // trailing padding only
         }
         if payload_len == 0 {
             return Ok((None, None));
         }
-        let p = &self.mmap[off + 8..off + 8 + payload_len];
+        let p = &self.mmap[off + 8..payload_end];
         let mut cur = 0usize;
         let take = |cur: &mut usize, n: usize| -> Result<&[u8]> {
             if *cur + n > p.len() {
@@ -263,11 +267,14 @@ impl Graph {
             return Ok(Vec::new());
         }
         let payload_len = read_u64(&self.mmap, off)? as usize;
-        let data_end = off + 8 + payload_len;
-        if data_end + 8 > off + len {
+        let Some(data_end) = off.checked_add(8).and_then(|p| p.checked_add(payload_len)) else {
+            return Ok(Vec::new());
+        };
+        let section_end = off + len;
+        if data_end > section_end || data_end + 8 > section_end {
             return Ok(Vec::new()); // no room for the blob header
         }
-        let trail = &self.mmap[data_end..off + len];
+        let trail = &self.mmap[data_end..section_end];
         let text_len = u64::from_le_bytes(trail[..8].try_into().unwrap()) as usize;
         if text_len > trail.len() - 8 {
             return Err(Error::Invalid("node_meta warnings blob truncated".into()));

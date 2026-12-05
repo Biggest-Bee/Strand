@@ -83,23 +83,107 @@ pub struct CallGraph {
 /// Python builtins - not project calls, excluded from resolution
 /// stats so the rate reflects analyzable code.
 fn is_builtin(name: &str) -> bool {
-    matches!(name,
-        "abs"|"all"|"any"|"ascii"|"bin"|"bool"|"breakpoint"|"bytearray"|
-        "bytes"|"callable"|"chr"|"classmethod"|"compile"|"complex"|"delattr"|
-        "dict"|"dir"|"divmod"|"enumerate"|"eval"|"exec"|"filter"|"float"|
-        "format"|"frozenset"|"getattr"|"globals"|"hasattr"|"hash"|"help"|
-        "hex"|"id"|"input"|"int"|"isinstance"|"issubclass"|"iter"|"len"|
-        "list"|"locals"|"map"|"max"|"memoryview"|"min"|"next"|"object"|
-        "oct"|"open"|"ord"|"pow"|"print"|"property"|"range"|"repr"|
-        "reversed"|"round"|"set"|"setattr"|"slice"|"sorted"|"staticmethod"|
-        "str"|"sum"|"super"|"tuple"|"type"|"vars"|"zip"|"__import__"|
-        "Exception"|"ValueError"|"TypeError"|"KeyError"|"IndexError"|
-        "AttributeError"|"RuntimeError"|"StopIteration"|"NotImplementedError"|
-        "ImportError"|"OSError"|"IOError"|"FileNotFoundError"|"True"|
-        "False"|"None"|"NotImplemented"|"Ellipsis"|"ArithmeticError"|
-        "AssertionError"|"LookupError"|"NameError"|"UnboundLocalError"|
-        "ZeroDivisionError"|"OverflowError"|"MemoryError"|"RecursionError"|
-        "Warning"|"UserWarning"|"DeprecationWarning"
+    matches!(
+        name,
+        "abs"
+            | "all"
+            | "any"
+            | "ascii"
+            | "bin"
+            | "bool"
+            | "breakpoint"
+            | "bytearray"
+            | "bytes"
+            | "callable"
+            | "chr"
+            | "classmethod"
+            | "compile"
+            | "complex"
+            | "delattr"
+            | "dict"
+            | "dir"
+            | "divmod"
+            | "enumerate"
+            | "eval"
+            | "exec"
+            | "filter"
+            | "float"
+            | "format"
+            | "frozenset"
+            | "getattr"
+            | "globals"
+            | "hasattr"
+            | "hash"
+            | "help"
+            | "hex"
+            | "id"
+            | "input"
+            | "int"
+            | "isinstance"
+            | "issubclass"
+            | "iter"
+            | "len"
+            | "list"
+            | "locals"
+            | "map"
+            | "max"
+            | "memoryview"
+            | "min"
+            | "next"
+            | "object"
+            | "oct"
+            | "open"
+            | "ord"
+            | "pow"
+            | "print"
+            | "property"
+            | "range"
+            | "repr"
+            | "reversed"
+            | "round"
+            | "set"
+            | "setattr"
+            | "slice"
+            | "sorted"
+            | "staticmethod"
+            | "str"
+            | "sum"
+            | "super"
+            | "tuple"
+            | "type"
+            | "vars"
+            | "zip"
+            | "__import__"
+            | "Exception"
+            | "ValueError"
+            | "TypeError"
+            | "KeyError"
+            | "IndexError"
+            | "AttributeError"
+            | "RuntimeError"
+            | "StopIteration"
+            | "NotImplementedError"
+            | "ImportError"
+            | "OSError"
+            | "IOError"
+            | "FileNotFoundError"
+            | "True"
+            | "False"
+            | "None"
+            | "NotImplemented"
+            | "Ellipsis"
+            | "ArithmeticError"
+            | "AssertionError"
+            | "LookupError"
+            | "NameError"
+            | "UnboundLocalError"
+            | "ZeroDivisionError"
+            | "OverflowError"
+            | "MemoryError"
+            | "RecursionError"
+            | "Warning"
+            | "UserWarning"
+            | "DeprecationWarning"
     )
 }
 
@@ -195,16 +279,12 @@ fn resolve_call(
                 }
             }
             // Class instantiation `C()` -> `C.__init__` / `C.__new__`.
-            if let Some((m, class)) =
-                crate::ipa::py_name_ctor_target(name, f, rbind)
-            {
+            if let Some((m, class)) = crate::ipa::py_name_ctor_target(name, f, rbind) {
                 for dunder in ["__init__", "__new__"] {
                     let qual = format!("{class}.{dunder}");
                     if methods.contains(&(m.clone(), qual.clone())) {
                         stats.resolved_method += 1;
-                        return caller
-                            .map(|c| vec![(c, (m, qual))])
-                            .unwrap_or_default();
+                        return caller.map(|c| vec![(c, (m, qual))]).unwrap_or_default();
                     }
                 }
             }
@@ -233,9 +313,7 @@ fn resolve_call(
                             if methods.contains(&(f.module.clone(), qual.clone())) {
                                 stats.resolved_method += 1;
                                 return caller
-                                    .map(|c| {
-                                        vec![(c, (f.module.clone(), qual))]
-                                    })
+                                    .map(|c| vec![(c, (f.module.clone(), qual))])
                                     .unwrap_or_default();
                             }
                         }
@@ -249,9 +327,9 @@ fn resolve_call(
             if obj.kind() == "call" {
                 let mut dummy = CallStats::default();
                 let mut classes: HashSet<(String, String)> = HashSet::new();
-                for (_, callee) in resolve_call(
-                    obj, f, rbind, methods, &mut dummy, extra, ret, file_idx,
-                ) {
+                for (_, callee) in
+                    resolve_call(obj, f, rbind, methods, &mut dummy, extra, ret, file_idx)
+                {
                     if let Some(c) = ret.get(&callee) {
                         classes.insert(c.clone());
                     }
@@ -261,9 +339,7 @@ fn resolve_call(
                     let qual = format!("{class}.{fname}");
                     if methods.contains(&(m.clone(), qual.clone())) {
                         stats.resolved_method += 1;
-                        return caller
-                            .map(|c| vec![(c, (m, qual))])
-                            .unwrap_or_default();
+                        return caller.map(|c| vec![(c, (m, qual))]).unwrap_or_default();
                     }
                 }
             }
@@ -271,21 +347,18 @@ fn resolve_call(
             // `self.x.m()` where an enclosing scope binds the
             // receiver via `r = C()` / `self.x = C()`.
             let recv_key = match obj.kind() {
-                "identifier" => obj
-                    .utf8_text(text.as_bytes())
-                    .ok()
-                    .map(|s| s.to_string()),
+                "identifier" => obj.utf8_text(text.as_bytes()).ok().map(|s| s.to_string()),
                 "attribute" | "subscript" => crate::ipa::py_dotted(obj, text),
                 _ => None,
             };
             if let Some(key) = recv_key {
-                if let Some((m, class)) = crate::ipa::py_ctor_seed_at(call, f, &key, extra.get(&file_idx)) {
+                if let Some((m, class)) =
+                    crate::ipa::py_ctor_seed_at(call, f, &key, extra.get(&file_idx))
+                {
                     let qual = format!("{class}.{fname}");
                     if methods.contains(&(m.clone(), qual.clone())) {
                         stats.resolved_method += 1;
-                        return caller
-                            .map(|c| vec![(c, (m, qual))])
-                            .unwrap_or_default();
+                        return caller.map(|c| vec![(c, (m, qual))]).unwrap_or_default();
                     }
                 }
             }
@@ -382,5 +455,9 @@ pub fn build(
         }
     }
     edges.sort();
-    CallGraph { edges, stats, sites }
+    CallGraph {
+        edges,
+        stats,
+        sites,
+    }
 }

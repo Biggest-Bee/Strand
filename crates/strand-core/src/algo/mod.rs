@@ -106,7 +106,13 @@ pub fn impact_sizes_auto_with<G: GraphView>(
 /// enough to rerank a few hundred top candidates on huge graphs.
 pub fn impact_size_exact<G: GraphView>(graph: &G, node: u32) -> u32 {
     let depths = bfs(graph, &[node], Dir::In, None);
-    depths.iter().filter(|&&d| d != UNVISITED).count() as u32 - 1
+    // `count` includes the node itself when reached; an out-of-range id
+    // reaches nothing, so saturate instead of underflowing.
+    depths
+        .iter()
+        .filter(|&&d| d != UNVISITED)
+        .count()
+        .saturating_sub(1) as u32
 }
 
 /// Replace the highest-scoring entries of `scores` with exact impact

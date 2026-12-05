@@ -66,11 +66,8 @@ pub fn call_nodes<'a>(f: &'a GoFile) -> Vec<Node<'a>> {
     use tree_sitter::StreamingIterator;
     static Q: OnceLock<tree_sitter::Query> = OnceLock::new();
     let q = Q.get_or_init(|| {
-        tree_sitter::Query::new(
-            &tree_sitter_go::LANGUAGE.into(),
-            "(call_expression) @call",
-        )
-        .expect("go call query")
+        tree_sitter::Query::new(&tree_sitter_go::LANGUAGE.into(), "(call_expression) @call")
+            .expect("go call query")
     });
     let mut cursor = tree_sitter::QueryCursor::new();
     let mut out = Vec::new();
@@ -204,9 +201,7 @@ fn expr_nodes(node: Node) -> Vec<Node> {
         "expression_list" | "argument_list" | "parenthesized_expression"
     ) {
         let mut c = node.walk();
-        node.children(&mut c)
-            .filter(|ch| ch.is_named())
-            .collect()
+        node.children(&mut c).filter(|ch| ch.is_named()).collect()
     } else {
         vec![node]
     }
@@ -240,9 +235,7 @@ fn rhs_seed_type(node: Node, text: &str) -> Option<String> {
         "call_expression" => {
             // `new(T)` -> T.
             let func = node.child_by_field_name("function")?;
-            if func.kind() == "identifier"
-                && func.utf8_text(text.as_bytes()).ok() == Some("new")
-            {
+            if func.kind() == "identifier" && func.utf8_text(text.as_bytes()).ok() == Some("new") {
                 if let Some(args) = node.child_by_field_name("arguments") {
                     let mut c = args.walk();
                     let arg = args.children(&mut c).find(|k| k.is_named());
@@ -323,12 +316,18 @@ fn collect_top(
                 "import_spec" => collect_import_spec(n, text, imports),
                 "function_declaration" => {
                     if let Some(info) = func_info(n, text, None, None) {
-                        funcs.entry(short_name(&info.qualname)).or_default().push(info);
+                        funcs
+                            .entry(short_name(&info.qualname))
+                            .or_default()
+                            .push(info);
                     }
                 }
                 "method_declaration" => {
                     if let Some(info) = method_info(n, text) {
-                        funcs.entry(short_name(&info.qualname)).or_default().push(info);
+                        funcs
+                            .entry(short_name(&info.qualname))
+                            .or_default()
+                            .push(info);
                     }
                 }
                 // `f := func(){...}` / `var f = func(){...}` register
@@ -343,11 +342,7 @@ fn collect_top(
 }
 
 /// `name := func(...)` / `var name = func(...)` -> func entry.
-fn collect_func_literal_decl(
-    node: Node,
-    text: &str,
-    funcs: &mut HashMap<String, Vec<GoFuncInfo>>,
-) {
+fn collect_func_literal_decl(node: Node, text: &str, funcs: &mut HashMap<String, Vec<GoFuncInfo>>) {
     // Find a func_literal on the right side.
     let right = if node.kind() == "var_spec" {
         node.child_by_field_name("value")
@@ -380,11 +375,7 @@ fn short_name(qual: &str) -> String {
     qual.rsplit('.').next().unwrap_or(qual).to_string()
 }
 
-fn collect_import_spec(
-    node: Node,
-    text: &str,
-    imports: &mut HashMap<String, (String, String)>,
-) {
+fn collect_import_spec(node: Node, text: &str, imports: &mut HashMap<String, (String, String)>) {
     let path = node
         .child_by_field_name("path")
         .and_then(|p| path_string(p, text));
@@ -394,8 +385,8 @@ fn collect_import_spec(
         .and_then(|n| n.utf8_text(text.as_bytes()).ok())
         .map(str::to_string);
     let local = match alias.as_deref() {
-        Some("_") => return,          // blank import: side effects only
-        Some(".") => return,          // dot import: names enter scope unqualified - not modeled
+        Some("_") => return, // blank import: side effects only
+        Some(".") => return, // dot import: names enter scope unqualified - not modeled
         Some(a) => a.to_string(),
         None => canonical_external(&path),
     };
@@ -431,10 +422,7 @@ fn param_names(node: Option<Node>, text: &str) -> Vec<String> {
 /// `_type` node -> dotted type name for var_types seeding.
 pub fn type_name_pub(node: Node, text: &str) -> Option<String> {
     match node.kind() {
-        "type_identifier" => node
-            .utf8_text(text.as_bytes())
-            .ok()
-            .map(str::to_string),
+        "type_identifier" => node.utf8_text(text.as_bytes()).ok().map(str::to_string),
         "qualified_type" => {
             let pkg = node.child_by_field_name("package")?;
             let name = node.child_by_field_name("name")?;
@@ -442,8 +430,8 @@ pub fn type_name_pub(node: Node, text: &str) -> Option<String> {
             let n = name.utf8_text(text.as_bytes()).ok()?;
             Some(format!("{p}.{n}"))
         }
-        "pointer_type" | "slice_type" | "array_type" | "map_type"
-        | "channel_type" | "function_type" => {
+        "pointer_type" | "slice_type" | "array_type" | "map_type" | "channel_type"
+        | "function_type" => {
             // Recurse into the element/value type where present.
             let mut c = node.walk();
             for ch in node.children(&mut c) {
@@ -471,11 +459,9 @@ pub fn type_name_pub(node: Node, text: &str) -> Option<String> {
 /// `error` (an interface). Named types are conservatively non-nil.
 pub fn type_nilable_pub(node: Node, text: &str) -> bool {
     match node.kind() {
-        "pointer_type" | "slice_type" | "map_type" | "channel_type"
-        | "interface_type" | "function_type" => true,
-        "type_identifier" => {
-            node.utf8_text(text.as_bytes()).is_ok_and(|t| t == "error")
-        }
+        "pointer_type" | "slice_type" | "map_type" | "channel_type" | "interface_type"
+        | "function_type" => true,
+        "type_identifier" => node.utf8_text(text.as_bytes()).is_ok_and(|t| t == "error"),
         "qualified_type" | "generic_type" => false,
         "parameter_list" => {
             // `(a, b T)` result list: nilable if ANY element nilable.
@@ -512,8 +498,7 @@ fn func_info(
         Some(r) => {
             type_nilable_pub(r, text)
                 || (r.kind() == "parameter_list"
-                    && r
-                        .children(&mut r.walk())
+                    && r.children(&mut r.walk())
                         .any(|ch| ch.is_named() && type_nilable_pub(ch, text)))
         }
         None => false,
@@ -576,9 +561,7 @@ pub fn analyze_source(rel: &str, text: &str) -> Option<GoFile> {
 }
 
 /// Build `GoFile`s from `(rel, abs)` paths in parallel.
-pub fn analyze_files(
-    files: &[(String, PathBuf)],
-) -> Vec<(String, Option<GoFile>)> {
+pub fn analyze_files(files: &[(String, PathBuf)]) -> Vec<(String, Option<GoFile>)> {
     files
         .par_iter()
         .map(|(rel, abs)| {
@@ -671,10 +654,7 @@ pub fn resolve_import(mods: &GoModules, path: &str) -> Option<String> {
 
 /// Enclosing function of a node -> GoFuncInfo (methods/functions/
 /// func literals bound by name). Returns qualname + info.
-pub fn enclosing_func<'t>(
-    node: Node<'t>,
-    f: &'t GoFile,
-) -> Option<(String, GoFuncInfo)> {
+pub fn enclosing_func<'t>(node: Node<'t>, f: &'t GoFile) -> Option<(String, GoFuncInfo)> {
     let mut anc = node.parent();
     while let Some(n) = anc {
         match n.kind() {
@@ -727,8 +707,7 @@ pub fn enclosing_func<'t>(
                             }
                             return None;
                         }
-                        "function_declaration" | "function_body" | "block"
-                        | "source_file" => break,
+                        "function_declaration" | "function_body" | "block" | "source_file" => break,
                         _ => up = u.parent(),
                     }
                 }

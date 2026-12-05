@@ -147,7 +147,11 @@ pub fn load_dir(dir: &std::path::Path) -> Result<Models, String> {
         }
         let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
         let model: Model = toml::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))?;
-        let lang = p.file_stem().and_then(|s| s.to_str()).unwrap_or("model").to_string();
+        let lang = p
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("model")
+            .to_string();
         out.insert(lang, model);
     }
     Ok(out)
@@ -155,24 +159,20 @@ pub fn load_dir(dir: &std::path::Path) -> Result<Models, String> {
 
 /// Parse the embedded Python default model.
 pub fn python_default() -> Result<Model, String> {
-    toml::from_str(include_str!("python.toml"))
-        .map_err(|e| format!("embedded python.toml: {e}"))
+    toml::from_str(include_str!("python.toml")).map_err(|e| format!("embedded python.toml: {e}"))
 }
 
 /// Parse the embedded JS/TS default model.
 pub fn js_default() -> Result<Model, String> {
-    toml::from_str(include_str!("js.toml"))
-        .map_err(|e| format!("embedded js.toml: {e}"))
+    toml::from_str(include_str!("js.toml")).map_err(|e| format!("embedded js.toml: {e}"))
 }
 
 /// Parse the embedded Go default model.
 pub fn go_default() -> Result<Model, String> {
-    toml::from_str(include_str!("go.toml"))
-        .map_err(|e| format!("embedded go.toml: {e}"))
+    toml::from_str(include_str!("go.toml")).map_err(|e| format!("embedded go.toml: {e}"))
 }
 
 /// Parse the embedded Rust default model.
 pub fn rust_default() -> Result<Model, String> {
-    toml::from_str(include_str!("rust.toml"))
-        .map_err(|e| format!("embedded rust.toml: {e}"))
+    toml::from_str(include_str!("rust.toml")).map_err(|e| format!("embedded rust.toml: {e}"))
 }

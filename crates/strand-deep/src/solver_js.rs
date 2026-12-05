@@ -176,8 +176,7 @@ fn js_seed_class_of(
             let name = node.utf8_text(text.as_bytes()).ok()?;
             js_ipa::ctor_seed_at(node, f, name, extra)
         }
-        "member_expression" | "subscript_expression" | "this"
-        | "parenthesized_expression" => {
+        "member_expression" | "subscript_expression" | "this" | "parenthesized_expression" => {
             let key = js_ipa::js_dotted(node, text)?;
             js_ipa::ctor_seed_at(node, f, &key, extra)
         }
@@ -197,8 +196,7 @@ fn js_return_exprs(fnode: Node) -> Vec<Node> {
             }
         }
     }
-    let mut stack: Vec<Node> =
-        fnode.children(&mut fnode.walk()).collect();
+    let mut stack: Vec<Node> = fnode.children(&mut fnode.walk()).collect();
     while let Some(n) = stack.pop() {
         match n.kind() {
             k if js_ipa::is_js_scope(k) => {}
@@ -247,7 +245,9 @@ fn js_return_classes(
             continue;
         }
         let f = &parsed[fr.file_idx];
-        let Some(fnode) = func_node(f, fr) else { continue };
+        let Some(fnode) = func_node(f, fr) else {
+            continue;
+        };
         let exprs = js_return_exprs(fnode);
         if exprs.is_empty() {
             continue;
@@ -292,12 +292,15 @@ fn infer_js_seeds<'a>(
     let mut out = prev.clone();
     let ret_cls = js_return_classes(parsed, funcs, prev);
 
-    let mut votes: HashMap<(usize, u32, String), HashSet<(String, String)>> =
-        HashMap::new();
+    let mut votes: HashMap<(usize, u32, String), HashSet<(String, String)>> = HashMap::new();
 
     for site in sites {
-        let Some(cfr) = funcs.get(&site.caller) else { continue };
-        let Some(tfr) = funcs.get(&site.callee) else { continue };
+        let Some(cfr) = funcs.get(&site.caller) else {
+            continue;
+        };
+        let Some(tfr) = funcs.get(&site.callee) else {
+            continue;
+        };
         let cfi = cfr.file_idx;
         let cf = &parsed[cfi];
         let tf = &parsed[tfr.file_idx];
@@ -324,8 +327,7 @@ fn infer_js_seeds<'a>(
         let Some(argn) = site.call.child_by_field_name("arguments") else {
             continue;
         };
-        let kids: Vec<Node> =
-            argn.named_children(&mut argn.walk()).collect();
+        let kids: Vec<Node> = argn.named_children(&mut argn.walk()).collect();
         if kids.iter().any(|k| k.kind() == "spread_element") {
             continue;
         }
@@ -392,8 +394,7 @@ pub fn solve_js(parsed: &[JsFile], file_set: &BTreeSet<String>, model: &Model) -
         }
         extra = next;
         ret = js_return_classes(parsed, &funcs, &extra);
-        let rebuilt =
-            build_callgraph(parsed, &file_index, file_set, &node_set, &extra, &ret);
+        let rebuilt = build_callgraph(parsed, &file_index, file_set, &node_set, &extra, &ret);
         adj = rebuilt.0;
         sites = rebuilt.1;
     }

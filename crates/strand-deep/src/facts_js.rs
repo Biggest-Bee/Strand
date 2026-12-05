@@ -891,15 +891,16 @@ fn assign_pattern(
                 clear_element_states(env, name);
             }
         }
-        "object_pattern" | "array_pattern" | "rest_pattern"
-        | "assignment_pattern" | "parenthesized_expression" => {
+        "object_pattern"
+        | "array_pattern"
+        | "rest_pattern"
+        | "assignment_pattern"
+        | "parenthesized_expression" => {
             // Destructuring with a matching literal RHS distributes
             // per element: `const [a, b] = [tainted, clean]`.
             if target.kind() == "array_pattern" {
                 if let Some(rhs) = rhs_node(assign_node) {
-                    if rhs.kind() == "array"
-                        && try_array_destructure(target, rhs, ctx, env)
-                    {
+                    if rhs.kind() == "array" && try_array_destructure(target, rhs, ctx, env) {
                         return;
                     }
                 }
@@ -955,9 +956,13 @@ fn expr_is_side_effect_free(node: Node) -> bool {
     while let Some(n) = stack.pop() {
         if matches!(
             n.kind(),
-            "call_expression" | "new_expression" | "assignment_expression"
-                | "augmented_assignment_expression" | "await_expression"
-                | "yield_expression" | "update_expression"
+            "call_expression"
+                | "new_expression"
+                | "assignment_expression"
+                | "augmented_assignment_expression"
+                | "await_expression"
+                | "yield_expression"
+                | "update_expression"
         ) {
             return false;
         }
@@ -992,9 +997,7 @@ fn record_element_states(
                 .children(&mut rhs.walk())
                 .filter(|k| k.is_named() && k.kind() != "spread_element")
                 .collect();
-            if elems.is_empty()
-                || !elems.iter().all(|e| expr_is_side_effect_free(*e))
-            {
+            if elems.is_empty() || !elems.iter().all(|e| expr_is_side_effect_free(*e)) {
                 return;
             }
             for (i, e) in elems.iter().enumerate() {
@@ -1020,21 +1023,16 @@ fn record_element_states(
                         .utf8_text(ctx.f.text.as_bytes())
                         .ok()
                         .map(str::to_string),
-                    "string" | "number" => js_ipa::spec_string(
-                        key_node,
-                        ctx.f.text.as_str(),
-                    )
-                    .or_else(|| {
-                        key_node
-                            .utf8_text(ctx.f.text.as_bytes())
-                            .ok()
-                            .map(str::to_string)
-                    }),
+                    "string" | "number" => js_ipa::spec_string(key_node, ctx.f.text.as_str())
+                        .or_else(|| {
+                            key_node
+                                .utf8_text(ctx.f.text.as_bytes())
+                                .ok()
+                                .map(str::to_string)
+                        }),
                     _ => None,
                 };
-                let (Some(key), Some(val)) =
-                    (key, ch.child_by_field_name("value"))
-                else {
+                let (Some(key), Some(val)) = (key, ch.child_by_field_name("value")) else {
                     continue;
                 };
                 if !expr_is_side_effect_free(val) {
@@ -1068,9 +1066,7 @@ fn try_array_destructure(
         .children(&mut rhs.walk())
         .filter(|k| k.is_named() && k.kind() != "spread_element")
         .collect();
-    if elems.len() != relems.len()
-        || !relems.iter().all(|e| expr_is_side_effect_free(*e))
-    {
+    if elems.len() != relems.len() || !relems.iter().all(|e| expr_is_side_effect_free(*e)) {
         return false;
     }
     for (t, r) in elems.iter().zip(relems.iter()) {
@@ -1291,10 +1287,7 @@ fn eval_expr(node: Node, ctx: &mut CtxJs, env: &mut HashMap<String, VarState>) -
                     // Exact tracked element/key state is authoritative.
                     st = env.get(&key).cloned().unwrap_or_default();
                 } else {
-                    let base = key
-                        .split_once('[')
-                        .map(|(b, _)| b)
-                        .and_then(|b| env.get(b));
+                    let base = key.split_once('[').map(|(b, _)| b).and_then(|b| env.get(b));
                     if let Some(prev) = base {
                         if prev.taint.is_some() || prev.is_none || prev.resource.is_some() {
                             let mut merged = st.clone();
@@ -1646,7 +1639,15 @@ fn eval_call(node: Node, ctx: &mut CtxJs, env: &mut HashMap<String, VarState>) -
     }
 
     // 5. Callee resolution + summary application.
-    if let Some((cm, cf)) = resolve_callee(node, ctx.f, ctx.parsed, ctx.file_index, ctx.file_set, ctx.extra, ctx.ret_classes) {
+    if let Some((cm, cf)) = resolve_callee(
+        node,
+        ctx.f,
+        ctx.parsed,
+        ctx.file_index,
+        ctx.file_set,
+        ctx.extra,
+        ctx.ret_classes,
+    ) {
         let key = (cm.clone(), cf.clone());
         if let Some(sum) = ctx.summaries.get(&key) {
             apply_summary(node, ctx, env, &args, sum, &format!("{cm}.{cf}"));
@@ -1828,15 +1829,13 @@ pub fn resolve_callee(
             }
             // `f().m()` / `new C().m()` - inner call's return class.
             if matches!(obj.kind(), "call_expression" | "new_expression") {
-                if let Some(callee) = resolve_callee(
-                    obj, f, parsed, file_index, file_set, extra, ret_classes,
-                ) {
-                    if let Some((spec, class)) =
-                        ret_classes.and_then(|r| r.get(&callee))
-                    {
-                        if let Some(hit) = seed_method_target(
-                            f, spec, class, fname, parsed, file_index, file_set,
-                        ) {
+                if let Some(callee) =
+                    resolve_callee(obj, f, parsed, file_index, file_set, extra, ret_classes)
+                {
+                    if let Some((spec, class)) = ret_classes.and_then(|r| r.get(&callee)) {
+                        if let Some(hit) =
+                            seed_method_target(f, spec, class, fname, parsed, file_index, file_set)
+                        {
                             return Some(hit);
                         }
                     }
@@ -1845,23 +1844,19 @@ pub fn resolve_callee(
             // `r.m()` / `this.x.m()` where an enclosing scope binds
             // the receiver via `r = new C()` / `this.x = new C()`.
             let recv_key = match obj.kind() {
-                "identifier" => obj
-                    .utf8_text(f.text.as_bytes())
-                    .ok()
-                    .map(|s| s.to_string()),
+                "identifier" => obj.utf8_text(f.text.as_bytes()).ok().map(|s| s.to_string()),
                 "member_expression" => js_ipa::js_dotted(obj, f.text.as_str()),
                 // `x[i].m()` -> element key "x[]".
                 "subscript_expression" => {
                     let v = obj.child_by_field_name("object")?;
-                    js_ipa::js_dotted(v, f.text.as_str())
-                        .map(|b| format!("{b}[]"))
+                    js_ipa::js_dotted(v, f.text.as_str()).map(|b| format!("{b}[]"))
                 }
                 _ => None,
             };
             if let Some(key) = recv_key {
-                if let Some(hit) = ctor_method_target(
-                    node, f, &key, fname, parsed, file_index, file_set, extra,
-                ) {
+                if let Some(hit) =
+                    ctor_method_target(node, f, &key, fname, parsed, file_index, file_set, extra)
+                {
                     return Some(hit);
                 }
             }
@@ -1929,8 +1924,7 @@ fn js_ctor_method(
     let ctor = node.child_by_field_name("constructor")?;
     let (spec, class) = js_ipa::js_ctor_target(ctor, f.text.as_str(), &f.bindings)?;
     if spec.is_empty() {
-        return find_method_qualname(f, &class, "constructor")
-            .map(|q| (f.rel.clone(), q));
+        return find_method_qualname(f, &class, "constructor").map(|q| (f.rel.clone(), q));
     }
     let rel = js_ipa::resolve_spec(&f.rel, &spec, file_set)?;
     let idx = *file_index.get(&rel)?;
@@ -2272,7 +2266,12 @@ main();
             .iter()
             .filter(|f| f.class == SinkKind::CodeExec)
             .collect();
-        assert_eq!(hits.len(), 1, "only pair[0] should flag: {:?}", out.findings);
+        assert_eq!(
+            hits.len(),
+            1,
+            "only pair[0] should flag: {:?}",
+            out.findings
+        );
         assert_eq!(hits[0].line, 3);
     }
 
@@ -2351,8 +2350,9 @@ main();
 "#,
         )]);
         assert!(
-            out.findings.iter().any(|f| f.class == SinkKind::Shell
-                && f.source.contains("Env")),
+            out.findings
+                .iter()
+                .any(|f| f.class == SinkKind::Shell && f.source.contains("Env")),
             "rest param should receive arg 0 taint: {:?}",
             out.findings
         );

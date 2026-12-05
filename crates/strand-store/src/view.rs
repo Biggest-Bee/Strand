@@ -47,29 +47,45 @@ impl<'a> View<'a> {
 }
 
 /// Merge state for one node's adjacency: sorted base slice + sorted delta
-/// op-map + removed-node set. Yields surviving `(neighbor, weight)` pairs.
+/// op-map + removed-node set. Yields surviving `(neighbor, weight, kind)`
+/// triples; deleted (`Del`) and removed-node edges are skipped internally.
+/// Delta-sourced edges report [`DELTA_KIND`] (user writes are explicit
+/// declarations, matching what compaction used to hardcode).
 struct Merger<'a, 'b> {
     base: &'a [u32],
     base_w: Option<&'a [f32]>,
+    base_k: Option<&'a [u8]>,
     delta: Option<Peekable<BTreeIter<'b, u32, EdgeOp>>>,
     removed: &'a BTreeSet<u32>,
     bi: usize,
 }
 
+/// Kind tag reported for edges that come from the delta layer.
+const DELTA_KIND: u8 = strand_core::EdgeKind::Declared as u8;
+/// Kind tag used when the base file predates edge kinds.
+const STATIC_TAG: u8 = strand_core::EdgeKind::Static as u8;
+
 impl<'a, 'b> Merger<'a, 'b> {
-    /// Next surviving edge as `(target, weight)`, or `None` when exhausted.
-    /// Deleted (`Del`) and removed-node edges are skipped internally.
-    fn next_edge(&mut self) -> Option<(u32, f32)> {
+    /// Kind tag of the base edge just consumed (`self.bi` already advanced).
+    #[inline]
+    fn base_kind(&self) -> u8 {
+        self.base_k.map(|ks| ks[self.bi - 1]).unwrap_or(STATIC_TAG)
+    }
+
+    /// Next surviving edge as `(target, weight, kind_tag)`, or `None` when
+    /// exhausted.
+    fn next_edge(&mut self) -> Option<(u32, f32, u8)> {
         // Fast path: no pending delta ops -> drain the sorted base slice
         // directly (this is every node untouched by the delta).
-        let delta_pending = self.delta.as_mut().map_or(false, |it| it.peek().is_some());
+        let delta_pending = self.delta.as_mut().is_some_and(|it| it.peek().is_some());
         if !delta_pending {
             while self.bi < self.base.len() {
                 let t = self.base[self.bi];
                 self.bi += 1;
                 if !self.removed.contains(&t) {
                     let w = self.base_w.map(|ws| ws[self.bi - 1]).unwrap_or(1.0);
-                    return Some((t, w));
+                    let k = self.base_kind();
+                    return Some((t, w, k));
                 }
             }
             return None;
@@ -92,21 +108,22 @@ impl<'a, 'b> Merger<'a, 'b> {
                     match *op {
                         EdgeOp::Set(w) => {
                             if !self.removed.contains(&t) {
-                                return Some((t, w));
+                                return Some((t, w, DELTA_KIND));
                             }
                         }
                         EdgeOp::Del => {}
                     }
                 } else if !self.removed.contains(&t) {
                     let w = self.base_w.map(|ws| ws[self.bi - 1]).unwrap_or(1.0);
-                    return Some((t, w));
+                    let k = self.base_kind();
+                    return Some((t, w, k));
                 }
             } else {
                 let d = dv.unwrap();
                 let (_, op) = self.delta.as_mut().unwrap().next().unwrap();
                 if let EdgeOp::Set(w) = *op {
                     if !self.removed.contains(&d) {
-                        return Some((d, w));
+                        return Some((d, w, DELTA_KIND));
                     }
                 }
             }
@@ -141,7 +158,7 @@ impl<'a> View<'a> {
             return None;
         }
         let is_base_node = (id as u64) < self.base_n;
-        let (base, base_w, dmap) = match (self.base, out_dir) {
+        let (base, base_w, base_k, dmap) = match (self.base, out_dir) {
             (Some(b), true) if is_base_node => (
                 b.out_targets(id),
                 if b.has_weights() {
@@ -149,6 +166,7 @@ impl<'a> View<'a> {
                 } else {
                     None
                 },
+                b.out_kinds(id),
                 self.delta.out.get(&id),
             ),
             (Some(b), false) if is_base_node => (
@@ -158,10 +176,12 @@ impl<'a> View<'a> {
                 } else {
                     None
                 },
+                b.in_kinds(id),
                 self.delta.inn.get(&id),
             ),
             _ => (
                 &[][..],
+                None,
                 None,
                 if out_dir {
                     self.delta.out.get(&id)
@@ -173,14 +193,16 @@ impl<'a> View<'a> {
         Some(Merger {
             base,
             base_w,
+            base_k,
             delta: dmap.map(|m| m.iter().peekable()),
             removed: &self.delta.removed,
             bi: 0,
         })
     }
 
-    /// All out-edges of `id` as `(neighbor, weight)` pairs. Used by compaction.
-    pub(crate) fn merged_out(&self, id: u32) -> Vec<(u32, f32)> {
+    /// All out-edges of `id` as `(neighbor, weight, kind_tag)` triples.
+    /// Used by compaction.
+    pub(crate) fn merged_out(&self, id: u32) -> Vec<(u32, f32, u8)> {
         let mut out = Vec::new();
         if let Some(mut m) = self.merger(id, true) {
             while let Some(e) = m.next_edge() {
@@ -188,6 +210,33 @@ impl<'a> View<'a> {
             }
         }
         out
+    }
+
+    /// Kind tags parallel to [`GraphView::out_edges`] for `id`, or `None`
+    /// when neither the base nor the delta records kinds.
+    fn merged_kinds(&self, id: u32, out_dir: bool) -> Option<Vec<u8>> {
+        // Fast paths mirror out_edges/in_edges: pure base slice, no merge.
+        let delta_has_ops = if out_dir {
+            self.delta.out.contains_key(&id)
+        } else {
+            self.delta.inn.contains_key(&id)
+        };
+        if !delta_has_ops && self.no_removed && (id as u64) < self.base_n {
+            return self.base.and_then(|b| {
+                if out_dir {
+                    b.out_kinds(id)
+                } else {
+                    b.in_kinds(id)
+                }
+                .map(|s| s.to_vec())
+            });
+        }
+        let mut m = self.merger(id, out_dir)?;
+        let mut kinds = Vec::new();
+        while let Some((_, _, k)) = m.next_edge() {
+            kinds.push(k);
+        }
+        Some(kinds)
     }
 }
 
@@ -219,7 +268,7 @@ impl<'a> GraphView for View<'a> {
             return;
         }
         if let Some(mut m) = self.merger(id, true) {
-            while let Some((t, _)) = m.next_edge() {
+            while let Some((t, _, _)) = m.next_edge() {
                 f(t);
             }
         }
@@ -245,10 +294,18 @@ impl<'a> GraphView for View<'a> {
             return;
         }
         if let Some(mut m) = self.merger(id, false) {
-            while let Some((t, _)) = m.next_edge() {
+            while let Some((t, _, _)) = m.next_edge() {
                 f(t);
             }
         }
+    }
+
+    fn out_kinds(&self, id: u32) -> Option<Vec<u8>> {
+        self.merged_kinds(id, true)
+    }
+
+    fn in_kinds(&self, id: u32) -> Option<Vec<u8>> {
+        self.merged_kinds(id, false)
     }
 
     fn node_name(&self, id: u32) -> String {
