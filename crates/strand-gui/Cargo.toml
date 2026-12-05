@@ -1,6 +1,6 @@
 [package]
 name = "strand-gui"
-version = "0.3.12"
+version = "0.3.13"
 edition.workspace = true
 description = "Desktop GUI for Strand dependency/impact analysis (eframe/egui)"
 license.workspace = true

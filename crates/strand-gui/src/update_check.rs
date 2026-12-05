@@ -21,12 +21,12 @@ const LOCK_VERSIONS: &str = include_str!(concat!(env!("OUT_DIR"), "/strand_versi
 /// (sibling binaries are not dependencies). Keep in sync with the
 /// workspace crate versions at release time.
 const FALLBACK_VERSIONS: &[(&str, &str)] = &[
-    ("strand-core", "0.2.3"),
-    ("strand-import", "0.14.1"),
-    ("strand-deep", "0.3.1"),
-    ("strand-store", "0.2.3"),
-    ("strand-cli", "0.4.4"),
-    ("strand-gui", "0.3.12"),
+    ("strand-core", "0.2.4"),
+    ("strand-import", "0.14.2"),
+    ("strand-deep", "0.3.2"),
+    ("strand-store", "0.2.4"),
+    ("strand-cli", "0.4.5"),
+    ("strand-gui", "0.3.13"),
 ];
 
 const CRATES: &[&str] = &[

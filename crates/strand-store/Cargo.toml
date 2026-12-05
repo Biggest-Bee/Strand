@@ -1,6 +1,6 @@
 [package]
 name = "strand-store"
-version = "0.2.3"
+version = "0.2.4"
 edition.workspace = true
 description = "Embeddable read-write graph store: immutable CSR base + WAL delta + compaction"
 license.workspace = true

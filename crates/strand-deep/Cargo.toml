@@ -1,6 +1,6 @@
 [package]
 name = "strand-deep"
-version = "0.3.1"
+version = "0.3.2"
 edition.workspace = true
 description = "Interprocedural analysis engine: call graphs, dynamic-import resolution, and taint/null/leak summary solvers for Python, JS/TS, Go, and Rust"
 license.workspace = true

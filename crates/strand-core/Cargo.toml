@@ -1,6 +1,6 @@
 [package]
 name = "strand-core"
-version = "0.2.3"
+version = "0.2.4"
 edition.workspace = true
 description = "Memory-mapped CSR graph engine and dependency/impact analysis algorithms"
 license.workspace = true
