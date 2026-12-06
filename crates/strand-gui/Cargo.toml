@@ -13,7 +13,7 @@ categories = ["visualization"]
 strand-core = { path = "../strand-core", version = "0.2.0" }
 strand-deep = { path = "../strand-deep", version = "0.3.0" }
 strand-store = { path = "../strand-store", version = "0.2.2" }
-eframe = "0.37"
+eframe = "0.38"
 rfd = "0.18"
 serde_json.workspace = true
 petgraph.workspace = true
