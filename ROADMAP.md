@@ -25,6 +25,13 @@ skills for CLI-driven use.
   carries per-edge kind tags through deltas, merge, and compaction, so
   `--min-confidence` filters and kind-aware queries behave the same on
   `.strandb` as on `.strand` files.
+- **`strand diff --fail-on-added-impact N`** - `strand diff` now accepts
+  a threshold flag: it computes the blast radius of added nodes and
+  edges (transitive dependents in the new graph, honoring
+  `--min-confidence`), reports it in both text and `--json` output, and
+  exits non-zero when the count exceeds N - so PR workflows can fail on
+  oversized blast radius. An example GitHub workflow under
+  `.github/workflows/` remains open below.
 
 ## Planned (open)
 
@@ -51,10 +58,10 @@ skills for CLI-driven use.
 
 ### Analysis depth
 
-- **`strand diff --fail-on-added-impact N`** - `strand diff` and the
-  GitHub Action already exist; add a flag that fails when the blast
-  radius of added/changed edges exceeds a threshold, plus a committed
-  example workflow under `.github/workflows/`. Small, self-contained.
+- **Example diff-impact workflow** - `strand diff --fail-on-added-impact`
+  is implemented; add a committed example GitHub workflow under
+  `.github/workflows/` that scans baseline + PR graphs and fails the
+  check when blast radius exceeds a threshold. Small, self-contained.
 - **Source-to-sink taint rules** - let users declare sources (HTTP input,
   env vars, file reads) and sinks (SQL, exec, deserialization) per
   language in a config file; `strand deep` already has function summaries

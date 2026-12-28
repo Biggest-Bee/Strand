@@ -279,6 +279,10 @@ struct DiffArgs {
     new: PathBuf,
     #[arg(long)]
     json: bool,
+    /// Exit 1 when nodes transitively depending on added nodes/edges
+    /// exceed this count. Removed items are not counted.
+    #[arg(long)]
+    fail_on_added_impact: Option<usize>,
 }
 
 #[derive(Parser)]
@@ -1322,6 +1326,30 @@ fn cmd_diff(a: DiffArgs) -> strand_core::Result<()> {
     let added_edges: Vec<&(String, String)> = ne.difference(&oe).collect();
     let removed_edges: Vec<&(String, String)> = oe.difference(&ne).collect();
 
+    // Blast radius of the additions in the NEW graph: every node touched
+    // by an added node or edge, plus everything that transitively
+    // depends on it (Dir::In walks "who depends on me"). Removed items
+    // cannot break the new graph's dependents, so they are not seeds.
+    let mut added_impact = None;
+    if let Some(max) = a.fail_on_added_impact {
+        let mut seeds: Vec<u32> = Vec::new();
+        for name in added_nodes.iter().map(|s| s.as_str()).chain(
+            added_edges
+                .iter()
+                .flat_map(|(s, d)| [s.as_str(), d.as_str()]),
+        ) {
+            if let Ok(id) = node_id(&new, name) {
+                seeds.push(id);
+            }
+        }
+        seeds.sort_unstable();
+        seeds.dedup();
+        let view = ConfidenceView::new(&new, min);
+        let depths = algo::bfs(&view, &seeds, Dir::In, None);
+        let affected = depths.iter().filter(|&&d| d != algo::UNVISITED).count();
+        added_impact = Some((affected, max));
+    }
+
     if a.json {
         print_json(serde_json::json!({
             "old": a.old.display().to_string(),
@@ -1330,7 +1358,16 @@ fn cmd_diff(a: DiffArgs) -> strand_core::Result<()> {
             "nodes_removed": removed_nodes,
             "edges_added": added_edges,
             "edges_removed": removed_edges,
+            "added_impact": added_impact.map(|(affected, _)| affected),
+            "added_impact_threshold": added_impact.map(|(_, max)| max),
         }));
+        if let Some((affected, max)) = added_impact {
+            if affected > max {
+                return Err(strand_core::Error::Usage(format!(
+                    "added-impact blast radius = {affected}; exceeds --fail-on-added-impact {max}"
+                )));
+            }
+        }
         return Ok(());
     }
 
@@ -1345,6 +1382,9 @@ fn cmd_diff(a: DiffArgs) -> strand_core::Result<()> {
         added_edges.len(),
         removed_edges.len()
     );
+    if let Some((affected, _)) = added_impact {
+        println!("added-impact blast radius: {affected} nodes");
+    }
 
     const CAP: usize = 100;
     let show = |title: &str, items: &[String]| {
@@ -1387,6 +1427,13 @@ fn cmd_diff(a: DiffArgs) -> strand_core::Result<()> {
             .map(|(s, d)| format!("{s} -> {d}"))
             .collect::<Vec<_>>(),
     );
+    if let Some((affected, max)) = added_impact {
+        if affected > max {
+            return Err(strand_core::Error::Usage(format!(
+                "added-impact blast radius = {affected}; exceeds --fail-on-added-impact {max}"
+            )));
+        }
+    }
     Ok(())
 }
 

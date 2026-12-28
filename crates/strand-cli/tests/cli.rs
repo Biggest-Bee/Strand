@@ -422,6 +422,73 @@ fn cli_diff_graphs() {
 }
 
 #[test]
+fn cli_diff_fail_on_added_impact() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = |name: &str, csv: &str| {
+        let p = dir.path().join(format!("{name}.csv"));
+        std::fs::write(&p, csv).unwrap();
+        let out = dir.path().join(format!("{name}.strand"));
+        let o = strand()
+            .args(["build", p.to_str().unwrap(), "-o", out.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(o.status.success());
+        out
+    };
+    // leaf->core, a/b/c->leaf: core's dependents are leaf,a,b,c (4).
+    let old = g("old", "leaf,core\na,leaf\nb,leaf\nc,leaf\n");
+    // Adds x->core: blast radius = {x, core, leaf, a, b, c} = 6.
+    let new = g("new", "leaf,core\na,leaf\nb,leaf\nc,leaf\nx,core\n");
+
+    // Threshold below the radius fails, but still prints the diff first.
+    let o = strand()
+        .args([
+            "diff",
+            old.to_str().unwrap(),
+            new.to_str().unwrap(),
+            "--fail-on-added-impact",
+            "5",
+        ])
+        .output()
+        .unwrap();
+    assert!(!o.status.success());
+    let s = String::from_utf8_lossy(&o.stdout);
+    assert!(s.contains("added-impact blast radius: 6 nodes"), "{s}");
+    let e = String::from_utf8_lossy(&o.stderr);
+    assert!(e.contains("exceeds --fail-on-added-impact 5"), "{e}");
+
+    // Threshold above the radius passes.
+    let o = strand()
+        .args([
+            "diff",
+            old.to_str().unwrap(),
+            new.to_str().unwrap(),
+            "--fail-on-added-impact",
+            "10",
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+
+    // JSON mode reports the radius and honors the threshold too.
+    let j = strand()
+        .args([
+            "diff",
+            old.to_str().unwrap(),
+            new.to_str().unwrap(),
+            "--json",
+            "--fail-on-added-impact",
+            "5",
+        ])
+        .output()
+        .unwrap();
+    assert!(!j.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&j.stdout).unwrap();
+    assert_eq!(v["added_impact"], 6);
+    assert_eq!(v["added_impact_threshold"], 5);
+}
+
+#[test]
 fn cli_trace_merges_runtime_edges() {
     // `strand trace` runs a command under a Python import hook and
     // merges observed edges - catches computed import_module names the
