@@ -41,6 +41,10 @@ pub struct Graph {
     warnings: Vec<String>,
 }
 
+/// Result of `Graph::parse_meta`: node kind table plus the
+/// `(fwd_off, rev_off)` byte offsets of the edge-kind tags.
+type MetaParse = (Option<NodeKinds>, Option<(usize, usize)>);
+
 impl Graph {
     /// Open and fully validate a `.strand` file.
     pub fn open(path: impl AsRef<Path>) -> Result<Graph> {
@@ -187,9 +191,10 @@ impl Graph {
     /// plus the edge-kind table offsets. Layout: `[u64 payload_len]
     /// [payload]` where payload is `u32 nkinds`, `nkinds` x (`u32 len`
     /// + utf8 name), `n_nodes` x `u32 kind_id`, then optionally
+    ///
     /// `2 * n_edges` bytes of edge-kind tags (fwd CSR order, then rev
     /// CSR order). Files without edge kinds simply end after the ids.
-    fn parse_meta(&self) -> Result<(Option<NodeKinds>, Option<(usize, usize)>)> {
+    fn parse_meta(&self) -> Result<MetaParse> {
         let (off, len) = self.ranges[format::sec::NODE_META];
         if len < 8 {
             return Ok((None, None));
@@ -198,7 +203,7 @@ impl Graph {
         let Some(payload_end) = off.checked_add(8).and_then(|p| p.checked_add(payload_len)) else {
             return Ok((None, None));
         };
-        if payload_len.checked_add(8).map_or(true, |pl| pl > len) || payload_end > off + len {
+        if payload_len.checked_add(8).is_none_or(|pl| pl > len) || payload_end > off + len {
             return Ok((None, None)); // trailing padding only
         }
         if payload_len == 0 {

@@ -277,7 +277,7 @@ impl GraphBuilder {
                 k,
             ));
         }
-        resolved.sort_unstable_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        resolved.sort_unstable_by_key(|e| (e.0, e.1));
 
         let mut deduped: Vec<(u32, u32, f32, EdgeKind)> = Vec::with_capacity(resolved.len());
         for (s, d, w, k) in resolved {

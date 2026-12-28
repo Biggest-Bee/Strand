@@ -250,7 +250,7 @@ pub fn paths_within_depth<G: GraphView>(
             continue;
         }
         if w == to {
-            if depth + 1 <= max_depth {
+            if depth < max_depth {
                 let mut p = path.clone();
                 p.push(to);
                 paths.push(p);

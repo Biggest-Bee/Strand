@@ -157,6 +157,7 @@ impl Store {
             .read(true)
             .write(true)
             .create(true)
+            .truncate(true)
             .open(&lock_path)?;
         let rw: &'static mut fd_lock::RwLock<File> =
             Box::leak(Box::new(fd_lock::RwLock::new(lock_file)));
@@ -202,7 +203,7 @@ impl Store {
                     epoch: 0,
                     seq: 0,
                 },
-                format!("wal-0.log"),
+                "wal-0.log".to_string(),
             )
         };
 
@@ -537,6 +538,11 @@ impl<'a> WriteTx<'a> {
     /// Number of ops staged.
     pub fn len(&self) -> usize {
         self.ops.len()
+    }
+
+    /// Whether no ops are staged.
+    pub fn is_empty(&self) -> bool {
+        self.ops.is_empty()
     }
 
     /// Commit: append the WAL record, fsync (if configured), apply to the
