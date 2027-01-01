@@ -11,6 +11,7 @@ use strand_core::{EdgeKind, Graph, GraphBuilder, MergeOp};
 use strand_import::{self, Format};
 
 mod check;
+mod lsp;
 use strand_deep as deep;
 mod export;
 mod trace;
@@ -77,6 +78,14 @@ enum Commands {
     /// radius (transitive dependents). The CLI slice of live "what
     /// breaks" feedback while coding.
     Watch(WatchArgs),
+    /// Monorepo scan: detect packages (package.json/Cargo.toml/
+    /// pyproject.toml/go.mod dirs), scan once, and write one .strand
+    /// graph per package plus a root package -> package graph.
+    Monorepo(MonorepoArgs),
+    /// Language-server shim: speak LSP over stdio, rescan on
+    /// didSave, and publish each saved file's blast radius as a
+    /// diagnostic. Point your editor's LSP client at `strand lsp`.
+    Lsp,
 }
 
 #[derive(Clone, Copy, ValueEnum, PartialEq, Eq, Debug)]
@@ -181,6 +190,8 @@ enum ScanLang {
     Js,
     /// Go sources (.go): import specs resolved against go.mod modules.
     Go,
+    /// Java sources (.java): package/import/extends resolution.
+    Java,
     /// All supported languages merged (default).
     All,
 }
@@ -203,6 +214,19 @@ struct ScanArgs {
     /// imports) come from these files.
     #[arg(long = "import")]
     imports: Vec<PathBuf>,
+}
+
+#[derive(Parser)]
+struct MonorepoArgs {
+    /// Monorepo root directory.
+    dir: PathBuf,
+    /// Output directory for per-package graphs plus `monorepo.strand`
+    /// (default: <dir>/.strand-monorepo).
+    #[arg(short, long)]
+    out_dir: Option<PathBuf>,
+    /// Language(s) to scan (default: all).
+    #[arg(long, value_enum, default_value_t = ScanLang::All)]
+    lang: ScanLang,
 }
 
 #[derive(Parser)]
@@ -549,6 +573,8 @@ fn run(cmd: Commands) -> strand_core::Result<()> {
         Commands::Check(a) => cmd_check(a),
         Commands::Diff(a) => cmd_diff(a),
         Commands::Watch(a) => cmd_watch(a),
+        Commands::Monorepo(a) => cmd_monorepo(a),
+        Commands::Lsp => lsp::run().map_err(Into::into),
     }
 }
 
@@ -641,7 +667,8 @@ fn cmd_scan(a: ScanArgs) -> strand_core::Result<()> {
         ScanLang::Python => vec![Lang::Python],
         ScanLang::Js => vec![Lang::Js],
         ScanLang::Go => vec![Lang::Go],
-        ScanLang::All => vec![Lang::Rust, Lang::Python, Lang::Js, Lang::Go],
+        ScanLang::Java => vec![Lang::Java],
+        ScanLang::All => vec![Lang::Rust, Lang::Python, Lang::Js, Lang::Go, Lang::Java],
     };
     let scan = strand_import::scan::scan_project(&root, &langs)?;
     for w in &scan.warnings {
@@ -671,6 +698,65 @@ fn cmd_scan(a: ScanArgs) -> strand_core::Result<()> {
         stats.n_edges,
         stats.path.display()
     );
+    Ok(())
+}
+
+fn cmd_monorepo(a: MonorepoArgs) -> strand_core::Result<()> {
+    let root = if a.dir.is_file() {
+        scan_root_for(&a.dir)
+    } else {
+        a.dir.clone()
+    };
+    let out_dir = a.out_dir.unwrap_or_else(|| root.join(".strand-monorepo"));
+    std::fs::create_dir_all(&out_dir)?;
+    use strand_import::scan::Lang;
+    let langs: Vec<Lang> = match a.lang {
+        ScanLang::Rust => vec![Lang::Rust],
+        ScanLang::Python => vec![Lang::Python],
+        ScanLang::Js => vec![Lang::Js],
+        ScanLang::Go => vec![Lang::Go],
+        ScanLang::Java => vec![Lang::Java],
+        ScanLang::All => vec![Lang::Rust, Lang::Python, Lang::Js, Lang::Go, Lang::Java],
+    };
+    let out = strand_import::monorepo::scan_monorepo(&root, &langs)?;
+    for w in &out.warnings {
+        eprintln!("warning: {w}");
+    }
+    let mut total_nodes = 0u64;
+    let mut total_edges = 0u64;
+    for p in out.packages {
+        let mut b = GraphBuilder::new();
+        for n in &p.scan.nodes {
+            b.add_node(n.clone());
+        }
+        strand_import::fill_builder(p.scan.edges, &mut b)?;
+        let file = out_dir.join(format!("{}.strand", p.slug));
+        let stats = b.build(&file)?;
+        total_nodes += stats.n_nodes;
+        total_edges += stats.n_edges;
+        eprintln!(
+            "{}: {} nodes, {} edges -> {}",
+            p.name,
+            stats.n_nodes,
+            stats.n_edges,
+            stats.path.display()
+        );
+    }
+    let mut b = GraphBuilder::new();
+    for n in &out.root.nodes {
+        b.add_node(n.clone());
+    }
+    strand_import::fill_builder(out.root.edges, &mut b)?;
+    let file = out_dir.join("monorepo.strand");
+    let stats = b.build(&file)?;
+    eprintln!(
+        "monorepo: {} packages -> {} ({} nodes, {} edges)",
+        out.root.nodes.len(),
+        stats.path.display(),
+        stats.n_nodes,
+        stats.n_edges
+    );
+    eprintln!("total: {total_nodes} nodes, {total_edges} edges across package graphs");
     Ok(())
 }
 
@@ -2347,7 +2433,8 @@ fn cmd_watch(a: WatchArgs) -> strand_core::Result<()> {
         ScanLang::Python => vec![Lang::Python],
         ScanLang::Js => vec![Lang::Js],
         ScanLang::Go => vec![Lang::Go],
-        ScanLang::All => vec![Lang::Rust, Lang::Python, Lang::Js, Lang::Go],
+        ScanLang::Java => vec![Lang::Java],
+        ScanLang::All => vec![Lang::Rust, Lang::Python, Lang::Js, Lang::Go, Lang::Java],
     };
     // Sweep graphs left behind by killed watch runs, then use a
     // NamedTempFile so a graceful exit deletes ours too. Delete
