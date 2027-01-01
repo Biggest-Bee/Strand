@@ -149,7 +149,15 @@ jobs:
             d="x/$(basename "$a" | sed 's/\.[^.]*$//')"
             mkdir -p "$d"
             case "$a" in
-              *.zip) unzip -o "$a" -d "$d" ;;
+              # Git Bash on windows-latest has no unzip; bsdtar can't
+              # read zips either, so go through PowerShell.
+              *.zip)
+                if [ "$RUNNER_OS" = "Windows" ]; then
+                  powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$PWD/$a")' -DestinationPath '$(cygpath -w "$PWD/$d")' -Force"
+                else
+                  unzip -o "$a" -d "$d"
+                fi
+                ;;
               *) tar -xzf "$a" -C "$d" ;;
             esac
           done
