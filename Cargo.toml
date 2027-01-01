@@ -44,3 +44,9 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# ab_glyph 0.2.32 accesses PreParsedSubtables.face directly, which
+# owned_ttf_parser 0.25.2+ made private. The vendored copy uses the
+# public face()/into_face() accessors so the unyanked parser works.
+[patch.crates-io]
+ab_glyph = { path = "vendor/ab_glyph" }
