@@ -1,1 +1,1 @@
-Version 2026-12-04.1 is out. Check the regularly for updates.
+Version 2027-01-01 is out. Check the regularly for updates.
