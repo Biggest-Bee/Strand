@@ -72,6 +72,7 @@ pub enum Lang {
     Python,
     Js,
     Go,
+    Java,
 }
 
 /// A Python source file's text plus its tree-sitter tree, handed back
@@ -103,6 +104,7 @@ fn scan_lang_inner(
         Lang::Python => scan_python_impl(root, py_sink.as_deref_mut()),
         Lang::Js => scan_js_impl(root),
         Lang::Go => scan_go_impl(root),
+        Lang::Java => scan_java_impl(root),
     }
 }
 
@@ -6193,4 +6195,312 @@ fn gradle_cache_edges(seed: &BTreeSet<String>) -> EdgeList {
         }
     }
     edges
+}
+
+// ---------- Java ----------
+//
+// `.java` sources parsed with tree-sitter-java. A file's primary class
+// FQN is its `package` declaration plus the file stem (`com.foo.Bar`
+// for `com/foo/Bar.java`); `import` and `extends`/`implements` type
+// references resolve against that index, so edges are `A.java ->
+// B.java` where B declares the referenced type. Third-party and JDK
+// imports resolve to nothing and produce no edges - only intra-project
+// types become graph edges. Same-package types referenced without an
+// import are not tracked (that needs full type resolution); wildcard
+// and static imports are handled.
+
+/// One parsed `.java` file's dependency-relevant facts.
+struct JavaRefs {
+    /// `package a.b.c;` name, `None` for the default package.
+    package: Option<String>,
+    /// Import specs as written (`a.b.C`, `a.b.*`, incl. static).
+    imports: Vec<String>,
+    /// `extends`/`implements` type texts (generics stripped at resolve).
+    supertypes: Vec<String>,
+    had_error: bool,
+}
+
+/// Extract package/import/supertype facts from Java source text via
+/// the tree-sitter-java CST. Error-tolerant: broken files still yield
+/// partial refs and set `had_error`.
+fn java_file_refs(text: &str) -> JavaRefs {
+    let mut refs = JavaRefs {
+        package: None,
+        imports: Vec::new(),
+        supertypes: Vec::new(),
+        had_error: false,
+    };
+    let Some(tree) = parse_ts(text, tree_sitter_java::LANGUAGE.into()) else {
+        refs.had_error = true;
+        return refs;
+    };
+    refs.had_error = tree.root_node().has_error();
+    let src = text.as_bytes();
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        match node.kind() {
+            "package_declaration" => {
+                if let Ok(t) = node.utf8_text(src) {
+                    refs.package = Some(java_decl_name(t));
+                }
+            }
+            "import_declaration" => {
+                if let Ok(t) = node.utf8_text(src) {
+                    refs.imports.push(java_decl_name(t));
+                }
+            }
+            // `implements`/`extends` type lists and single supertype
+            // clauses: the grammar names type nodes `type_identifier`,
+            // `scoped_type_identifier`, `generic_type`, etc., never `type`.
+            "type_list" | "superclass" | "type_bound" => {
+                let mut c = node.walk();
+                for ch in node.children(&mut c) {
+                    if java_type_kind(ch.kind()) {
+                        if let Ok(t) = ch.utf8_text(src) {
+                            refs.supertypes.push(t.to_string());
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        let mut c = node.walk();
+        for ch in node.children(&mut c) {
+            stack.push(ch);
+        }
+    }
+    refs
+}
+
+/// `package a.b;` / `import a.b.C;` / `import static a.b.C.d;` -> the
+/// dotted name (`a.b`, `a.b.C`, `a.b.C.d`).
+fn java_decl_name(decl: &str) -> String {
+    let mut s = decl.trim();
+    // Strip leading keywords only when followed by whitespace, so a
+    // package literally named `staticfoo` survives.
+    loop {
+        let mut stripped = false;
+        for pre in ["package ", "import ", "static "] {
+            if let Some(rest) = s.strip_prefix(pre) {
+                s = rest.trim_start();
+                stripped = true;
+                break;
+            }
+        }
+        if !stripped {
+            break;
+        }
+    }
+    s.trim_end_matches(';').trim().to_string()
+}
+
+/// Strip generics, array brackets and annotations from a Java type
+/// text: `Foo<Bar[]>`, `@NonNull a.b.C` -> usable dotted/simple name.
+fn java_clean_type(t: &str) -> String {
+    let mut t = t.trim();
+    while let Some(rest) = t.strip_prefix('@') {
+        match rest.find(char::is_whitespace) {
+            Some(i) => t = rest[i..].trim_start(),
+            None => return String::new(),
+        }
+    }
+    let t = t.split('<').next().unwrap_or(t);
+    let t = t.trim_end_matches(['[', ' ']);
+    t.trim().to_string()
+}
+
+/// Node kinds tree-sitter-java uses for type syntax in extends /
+/// implements / type-bound positions.
+fn java_type_kind(k: &str) -> bool {
+    matches!(
+        k,
+        "type_identifier"
+            | "scoped_type_identifier"
+            | "generic_type"
+            | "annotated_type"
+            | "array_type"
+            | "integral_type"
+            | "floating_point_type"
+            | "boolean_type"
+            | "void_type"
+    )
+}
+
+/// Candidate FQNs for an import spec, longest first. Static imports
+/// and nested classes mean the written name can have extra trailing
+/// segments, so we also try dropping up to two while a dot remains.
+fn java_fqn_candidates(name: &str) -> Vec<String> {
+    let mut out = vec![name.to_string()];
+    let mut cur = name;
+    for _ in 0..2 {
+        match cur.rfind('.') {
+            Some(i) => {
+                cur = &cur[..i];
+                if cur.contains('.') {
+                    out.push(cur.to_string());
+                }
+            }
+            None => break,
+        }
+    }
+    out
+}
+
+/// Resolve one `extends`/`implements` type text to a project file.
+/// Qualified names go through the import-style candidate strip; simple
+/// names try single-type imports, wildcard imports, then the file's own
+/// package. Returns the target rel path.
+fn java_resolve_type(
+    ty: &str,
+    package: &Option<String>,
+    imports: &[String],
+    fqn_to_rel: &BTreeMap<String, String>,
+    self_rel: &str,
+) -> Option<String> {
+    let ty = java_clean_type(ty);
+    if ty.is_empty() {
+        return None;
+    }
+    let lookup =
+        |fqn: &str| -> Option<String> { fqn_to_rel.get(fqn).filter(|r| *r != self_rel).cloned() };
+    if ty.contains('.') {
+        for cand in java_fqn_candidates(&ty) {
+            if let Some(r) = lookup(&cand) {
+                return Some(r);
+            }
+        }
+        return None;
+    }
+    // Simple name: single-type imports ending in `.Name`.
+    for imp in imports {
+        if imp.ends_with(".*") {
+            continue;
+        }
+        if imp.rsplit('.').next() == Some(ty.as_str()) {
+            for cand in java_fqn_candidates(imp) {
+                if let Some(r) = lookup(&cand) {
+                    return Some(r);
+                }
+            }
+        }
+    }
+    // Wildcard imports: `pkg.*` -> `pkg.Name`.
+    for imp in imports {
+        if let Some(prefix) = imp.strip_suffix(".*") {
+            let fqn = format!("{prefix}.{ty}");
+            if let Some(r) = lookup(&fqn) {
+                return Some(r);
+            }
+        }
+    }
+    // Same package.
+    if let Some(p) = package {
+        let fqn = format!("{p}.{ty}");
+        if let Some(r) = lookup(&fqn) {
+            return Some(r);
+        }
+    }
+    None
+}
+
+fn scan_java_impl(root: &Path) -> Result<ScanOutput> {
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
+    walk_ext(root, root, &["java"], &mut files)?;
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let extracted = files
+        .par_iter()
+        .map(|(rel, abs)| {
+            let text = fs::read(abs)
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .map_err(|e| Error::Usage(format!("{}: {e}", abs.display())))?;
+            Ok((rel.clone(), java_file_refs(&text)))
+        })
+        .collect::<Result<Vec<_>>>()?;
+
+    // FQN -> rel path index. Primary class = package + file stem;
+    // first declaration wins on collisions (rare: same FQN twice).
+    let mut fqn_to_rel: BTreeMap<String, String> = BTreeMap::new();
+    for ((rel, _), (_, refs)) in files.iter().zip(&extracted) {
+        let stem = rel
+            .rsplit('/')
+            .next()
+            .unwrap_or(rel.as_str())
+            .strip_suffix(".java")
+            .unwrap_or(rel.as_str());
+        let fqn = match &refs.package {
+            Some(p) if !p.is_empty() => format!("{p}.{stem}"),
+            _ => stem.to_string(),
+        };
+        fqn_to_rel.entry(fqn).or_insert_with(|| rel.clone());
+    }
+    // Package -> member rel paths, for wildcard imports.
+    let mut pkg_members: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (fqn, rel) in &fqn_to_rel {
+        if let Some(dot) = fqn.rfind('.') {
+            pkg_members
+                .entry(fqn[..dot].to_string())
+                .or_default()
+                .push(rel.clone());
+        }
+    }
+
+    let mut edges: EdgeList = Vec::new();
+    let mut nodes: Vec<String> = files.iter().map(|(n, _)| n.clone()).collect();
+    let mut warnings = Vec::new();
+    let mut pkg_nodes: BTreeSet<String> = BTreeSet::new();
+
+    for ((rel, _), (_, refs)) in files.iter().zip(&extracted) {
+        if refs.had_error {
+            warnings.push(format!("{rel}: parse errors (partial scan)"));
+        }
+        let mut deps: BTreeMap<String, EdgeKind> = BTreeMap::new();
+        if let Some(p) = &refs.package {
+            if !p.is_empty() {
+                let node = format!("jpkg:{p}");
+                note_dep(&mut deps, node.clone(), EdgeKind::Heuristic);
+                pkg_nodes.insert(node);
+            }
+        }
+        for imp in &refs.imports {
+            let wildcard = imp.strip_suffix(".*").map(str::to_string);
+            if let Some(prefix) = wildcard {
+                // Wildcard: every indexed class in that package.
+                if let Some(members) = pkg_members.get(&prefix) {
+                    for target in members {
+                        if target != rel {
+                            note_dep(&mut deps, target.clone(), EdgeKind::Static);
+                        }
+                    }
+                }
+                continue;
+            }
+            for cand in java_fqn_candidates(imp) {
+                if let Some(target) = fqn_to_rel.get(&cand) {
+                    if target != rel {
+                        note_dep(&mut deps, target.clone(), EdgeKind::Static);
+                    }
+                    break;
+                }
+            }
+        }
+        for st in &refs.supertypes {
+            if let Some(target) =
+                java_resolve_type(st, &refs.package, &refs.imports, &fqn_to_rel, rel)
+            {
+                note_dep(&mut deps, target, EdgeKind::Static);
+            }
+        }
+        for (dep, kind) in deps {
+            edges.push((rel.clone(), dep, None, kind));
+        }
+    }
+    nodes.extend(pkg_nodes);
+    nodes.sort();
+    nodes.dedup();
+    Ok(ScanOutput {
+        edges,
+        nodes,
+        warnings,
+    })
 }

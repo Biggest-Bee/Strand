@@ -1731,3 +1731,124 @@ fn scan_go_nested_module_and_no_go_mod() {
         out.edges
     );
 }
+
+#[test]
+fn scan_java_imports_and_supertypes() {
+    let dir = tempfile::tempdir().unwrap();
+    w(
+        dir.path(),
+        "src/com/example/app/Main.java",
+        "package com.example.app;\n\
+         import com.example.util.Util;\n\
+         import com.example.model.*;\n\n\
+         public class Main extends Base {\n\
+         \x20   Util u;\n\
+         \x20   Thing t;\n\
+         }\n",
+    );
+    w(
+        dir.path(),
+        "src/com/example/app/Base.java",
+        "package com.example.app;\npublic class Base {}\n",
+    );
+    w(
+        dir.path(),
+        "src/com/example/util/Util.java",
+        "package com.example.util;\npublic class Util {}\n",
+    );
+    w(
+        dir.path(),
+        "src/com/example/model/Thing.java",
+        "package com.example.model;\npublic class Thing {}\n",
+    );
+    w(
+        dir.path(),
+        "src/com/example/other/Other.java",
+        "package com.example.other;\npublic class Other {}\n",
+    );
+    let out = scan_lang(dir.path(), Lang::Java).unwrap();
+    let has = |s: &str, d: &str| out.edges.iter().any(|(a, b, ..)| a == s && b == d);
+
+    // Single-type import resolves to the declaring file.
+    assert!(
+        has(
+            "src/com/example/app/Main.java",
+            "src/com/example/util/Util.java"
+        ),
+        "edges: {:?}",
+        out.edges
+    );
+    // Wildcard import expands to package members.
+    assert!(
+        has(
+            "src/com/example/app/Main.java",
+            "src/com/example/model/Thing.java"
+        ),
+        "edges: {:?}",
+        out.edges
+    );
+    // extends in the same package resolves without an import.
+    assert!(
+        has(
+            "src/com/example/app/Main.java",
+            "src/com/example/app/Base.java"
+        ),
+        "edges: {:?}",
+        out.edges
+    );
+    // JDK/third-party imports produce no edges.
+    assert!(!out.edges.iter().any(|(_, d, ..)| d.contains("java.util")));
+    // Package membership nodes exist.
+    assert!(
+        out.edges.iter().any(|(s, d, ..)| {
+            s == "src/com/example/app/Main.java" && d == "jpkg:com.example.app"
+        }),
+        "edges: {:?}",
+        out.edges
+    );
+    // Every .java file is a node.
+    for f in [
+        "src/com/example/app/Main.java",
+        "src/com/example/app/Base.java",
+        "src/com/example/util/Util.java",
+        "src/com/example/model/Thing.java",
+        "src/com/example/other/Other.java",
+    ] {
+        assert!(out.nodes.iter().any(|n| n == f), "missing node {f}");
+    }
+}
+
+#[test]
+fn scan_java_static_import_and_qualified_supertype() {
+    let dir = tempfile::tempdir().unwrap();
+    w(
+        dir.path(),
+        "src/com/example/Constants.java",
+        "package com.example;\npublic class Constants { public static final int X = 1; }\n",
+    );
+    w(
+        dir.path(),
+        "src/com/example/Impl.java",
+        "package com.example;\n\
+         import static com.example.Constants.X;\n\
+         public class Impl implements com.example.face.Face {\n\
+         \x20   int y = X;\n\
+         }\n",
+    );
+    w(
+        dir.path(),
+        "src/com/example/face/Face.java",
+        "package com.example.face;\npublic interface Face {}\n",
+    );
+    let out = scan_lang(dir.path(), Lang::Java).unwrap();
+    let has = |s: &str, d: &str| out.edges.iter().any(|(a, b, ..)| a == s && b == d);
+    // Qualified implements type resolves through the FQN index.
+    assert!(
+        has(
+            "src/com/example/Impl.java",
+            "src/com/example/face/Face.java"
+        ),
+        "edges: {:?}",
+        out.edges
+    );
+}
