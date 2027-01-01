@@ -32,6 +32,24 @@ skills for CLI-driven use.
   exits non-zero when the count exceeds N - so PR workflows can fail on
   oversized blast radius. An example GitHub workflow under
   `.github/workflows/` remains open below.
+- **Java source scanner** - `Lang::Java` / `strand scan --lang java`
+  parses `.java` files with tree-sitter-java: package declarations,
+  single-type/wildcard/static imports, and `extends`/`implements`
+  supertypes are resolved through an FQN index to project files.
+  Package membership surfaces as `jpkg:` nodes.
+- **Monorepo-aware scanning** - `strand monorepo <dir>` detects
+  packages by manifest (`package.json`, `Cargo.toml`, `pyproject.toml`,
+  `go.mod`), runs one merged project scan, partitions edges/nodes into
+  per-package `.strand` graphs under `.strand-monorepo/`, and writes a
+  `monorepo.strand` root graph whose `pkg -> pkg` edges come from
+  cross-package imports plus manifest-declared deps (npm `file:`/
+  `workspace:`, cargo `path`/`workspace = true`, PEP 508 `file:`
+  direct references, go `replace` directives).
+- **LSP shim** - `strand lsp` speaks LSP over stdio: on
+  `textDocument/didSave` it rescans the workspace, rebuilds the graph
+  in a temp file, and publishes a diagnostic reporting the saved
+  file's transitive blast radius. Initialize/shutdown/exit plus
+  didSave; everything else gets `MethodNotFound`.
 
 ## Planned (open)
 
@@ -39,20 +57,19 @@ skills for CLI-driven use.
   ~30 ecosystems (Cargo, npm/yarn/pnpm/bun/deno, poetry/uv/pdm/conda,
   go.mod/sum, Maven pom, Gradle, Composer, Bundler/Gemfile, CocoaPods,
   NuGet, Swift Package.resolved, pubspec, stack, mix, Conan, Nix, Julia,
-  rebar, renv). What is missing is source-level parsing for those
-  languages: Java imports, Ruby require, C#/using, PHP use/require,
+  rebar, renv) and source scanning covers Rust, Python, JS/TS, Go, and
+  Java. What is missing is source-level parsing for the remaining
+  languages: Ruby require, C#/using, PHP use/require,
   Elixir alias/import, Kotlin/Swift imports, etc. Each new language is a
   self-contained `scan_<lang>.rs` module in `strand-import`.
-- **Monorepo-aware scanning** - workspace globs, per-package graphs with
-  cross-package edges, and aggregated blast-radius reports.
 - **Deeper taint analysis in `strand deep`** - extend call-graph and
   summary solving toward source-to-sink taint tracking for security
   review workflows (currently covers call graphs, dynamic imports,
   and taint/null/leak findings at function-summary level).
-- **LSP/editor integration** - `strand watch` provides the rescan engine;
-  remaining work is a language-server protocol shim that maps file saves
-  to rescans and pushes diagnostics ("this change affects N dependents")
-  to VS Code/Neovim/etc.
+- **Richer LSP features** - `strand lsp` currently reports blast radius
+  on save; remaining work is incremental rescans (didChange with
+  debounce), hover/completion for "what depends on this", and
+  monorepo-aware diagnostics via `strand monorepo`.
 
 ## Ideas for contributors (unstarted)
 
@@ -82,14 +99,15 @@ skills for CLI-driven use.
 - **`.strandb` store browser in `strand-gui`** - the GUI opens `.strand`
   files; add `.strandb` read support via `strand-store`'s `View` so the
   GUI can browse live stores, run impact queries, and show WAL status.
-- **Per-language source scanners** (see Planned) - start with the highest
-  ROI: Java (huge enterprise codebase share) or C# (Unity/.NET games).
-  Each scanner needs: import/use parsing, relative+absolute resolution,
-  manifest-aware roots (pom.xml, *.csproj, build.gradle), and tests in
+- **Per-language source scanners** (see Planned) - next highest ROI:
+  C# (Unity/.NET games) or Ruby. Each scanner needs: import/use
+  parsing, relative+absolute resolution, manifest-aware roots
+  (pom.xml, *.csproj, build.gradle), and tests in
   `crates/strand-import/tests/scan.rs` style.
-- **Monorepo support** - `strand scan` on a glob of packages, emit
-  per-package `.strand` files plus a root graph with `package -> package`
-  edges derived from cross-package imports.
+- **Monorepo depth** - `strand monorepo` covers npm/cargo/python/go
+  manifests; extend detection to Gradle multi-project builds,
+  `pnpm-workspace.yaml`/`package.json` workspaces globs, and
+  aggregated blast-radius reports across the root graph.
 - **VCS-aware scanning** - `--changed-since <ref>` for `strand scan`
   itself (not just `impact --git-diff`), so CI only scans touched
   packages in large repos.

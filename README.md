@@ -148,7 +148,9 @@ strand scan ./my-project -o deps.strand
 # setup.py - variable-referenced dicts included), JS/TS
 # (import/export-from/require, index resolution,
 # tsconfig/jsconfig paths+extends+baseUrl, package.json "imports"),
-# Go (import specs resolved against go.mod modules and package dirs).
+# Go (import specs resolved against go.mod modules and package dirs),
+# Java (package/import/extends/implements resolved through an FQN
+# index to project files; package membership as jpkg: nodes).
 # A file argument scans its project root (nearest ancestor manifest).
 # Edges static analysis can't see can be declared manually:
 #   # strand: depends-on pkg/target.py   (Python)
@@ -156,7 +158,7 @@ strand scan ./my-project -o deps.strand
 #   // strand: depends-on util/helper.go (Go)
 # Dynamic sites it can't resolve (computed module names, require(expr),
 # computed entry_points) are reported as per-file warnings.
-# --lang rust|python|js|go restricts to one language; default scans all.
+# --lang rust|python|js|go|java restricts to one language; default scans all.
 strand scan ./my-project --lang python -o pydeps.strand
 
 # `scan` also picks up dependency manifests and config files
@@ -252,6 +254,27 @@ strand check deps.strand --rules ci.rules --json
 
 # Diff two graphs (e.g. rescan after changes, no git required):
 strand diff old.strand new.strand
+# --fail-on-added-impact N exits 1 when the transitive blast radius of
+# added nodes/edges exceeds N - CI gate for oversized changes:
+strand diff old.strand new.strand --fail-on-added-impact 50
+
+# Watch a project: rescans on file changes and prints the edge diff plus
+# per-file blast radius after each rebuild (debounced polling):
+strand watch . --interval-ms 700
+
+# Monorepo: detect packages by manifest (package.json, Cargo.toml,
+# pyproject.toml, go.mod), scan once, and write one .strand graph per
+# package plus monorepo.strand - a root graph whose pkg -> pkg edges
+# come from cross-package imports and declared deps (npm file:/
+# workspace:, cargo path/workspace = true, PEP 508 file: refs, go
+# replace directives):
+strand monorepo . --out-dir .strand-monorepo
+
+# LSP server: speak Language Server Protocol over stdio. On every
+# didSave it rescans the workspace and publishes a diagnostic with the
+# saved file's blast radius ("N transitive dependents"). Point your
+# editor's LSP client at `strand lsp`:
+strand lsp
 
 # Filter by edge confidence. Every edge carries a provenance tag:
 #   static     - directly parsed syntax (import, use, mod, literal require)
@@ -724,7 +747,8 @@ cargo test
   in place during a read - avoid editing graph files while tools
   have them open.
 - `strand scan` parses sources with real parsers - `syn` for Rust,
-  tree-sitter for Python and JS/TS, a line scanner for Go import
+  tree-sitter for Python, JS/TS, and Java (package/import/
+  extends/implements via an FQN index), a line scanner for Go import
   specs - so comments, string literals, and
   grouped `use` trees (`use a::{b, c::d}`) are handled by the grammar,
   not text matching. It handles `mod`/`use`/`#[path]`/`include!` (Rust),
