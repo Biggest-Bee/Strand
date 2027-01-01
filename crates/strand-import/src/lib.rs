@@ -9,6 +9,7 @@ pub mod cargo;
 pub mod csv;
 pub mod locks;
 pub mod manifests;
+pub mod monorepo;
 pub mod scan;
 
 use strand_core::{Error, Result};
