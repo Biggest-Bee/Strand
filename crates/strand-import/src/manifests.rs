@@ -803,7 +803,7 @@ fn gemfile_deps(text: &str) -> Vec<String> {
 
 /// `pubspec.yaml`: `dependencies` + `dev_dependencies` map keys.
 pub(crate) fn pubspec_deps(text: &str) -> Vec<String> {
-    let Ok(doc) = serde_yml::from_str::<serde_yml::Value>(text) else {
+    let Ok(doc) = serde_norway::from_str::<serde_norway::Value>(text) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -1146,7 +1146,7 @@ fn brewfile_deps(text: &str) -> Vec<String> {
 
 /// `docker-compose.yml`/`compose.yml`: `services:` -> `image:` refs.
 fn compose_deps(text: &str) -> Vec<String> {
-    let Ok(doc) = serde_yml::from_str::<serde_yml::Value>(text) else {
+    let Ok(doc) = serde_norway::from_str::<serde_norway::Value>(text) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -1163,9 +1163,13 @@ fn compose_deps(text: &str) -> Vec<String> {
             // nodes keep them distinct from image/package refs.
             if let Some(dep) = cfg.get("depends_on") {
                 let names: Vec<&str> = match dep {
-                    serde_yml::Value::Sequence(s) => s.iter().filter_map(|v| v.as_str()).collect(),
-                    serde_yml::Value::Mapping(m) => m.keys().filter_map(|k| k.as_str()).collect(),
-                    serde_yml::Value::String(s) => vec![s.as_str()],
+                    serde_norway::Value::Sequence(s) => {
+                        s.iter().filter_map(|v| v.as_str()).collect()
+                    }
+                    serde_norway::Value::Mapping(m) => {
+                        m.keys().filter_map(|k| k.as_str()).collect()
+                    }
+                    serde_norway::Value::String(s) => vec![s.as_str()],
                     _ => Vec::new(),
                 };
                 for n in names {
@@ -1450,7 +1454,7 @@ fn nix_deps(text: &str) -> Vec<String> {
 
 /// `stack.yaml`: `extra-deps` entries (git/pantry/url/http).
 fn stack_yaml_deps(text: &str) -> Vec<String> {
-    let Ok(doc) = serde_yml::from_str::<serde_yml::Value>(text) else {
+    let Ok(doc) = serde_norway::from_str::<serde_norway::Value>(text) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -2189,7 +2193,7 @@ fn meson_deps(text: &str) -> Vec<String> {
 
 /// `Chart.yaml`: `dependencies:` entries with `name`/`version`.
 fn chart_yaml_deps(text: &str) -> Vec<String> {
-    let Ok(doc) = serde_yml::from_str::<serde_yml::Value>(text) else {
+    let Ok(doc) = serde_norway::from_str::<serde_norway::Value>(text) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -2312,7 +2316,7 @@ fn toml_deps_section(text: &str, section: &str) -> Vec<String> {
 
 /// `shard.yml` (Crystal): `dependencies:` map keys.
 fn shard_deps(text: &str) -> Vec<String> {
-    let Ok(doc) = serde_yml::from_str::<serde_yml::Value>(text) else {
+    let Ok(doc) = serde_norway::from_str::<serde_norway::Value>(text) else {
         return Vec::new();
     };
     doc.get("dependencies")

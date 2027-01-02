@@ -31,7 +31,7 @@ proptest = "1"
 criterion = "0.5"
 petgraph = "0.8"
 libc = "0.2"
-serde_yml = "0.0.12"
+serde_norway = "0.9"
 
 [profile.release]
 lto = "thin"

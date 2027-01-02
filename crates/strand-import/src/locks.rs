@@ -906,8 +906,8 @@ pub fn yarn_lock(text: &str) -> Result<EdgeList> {
 /// (emits `name@version -> dep@version`). Peer suffixes `( ... )`
 /// are stripped so dep references resolve to snapshot keys.
 pub fn pnpm_lock(text: &str) -> Result<EdgeList> {
-    let doc: serde_yml::Value =
-        serde_yml::from_str(text).map_err(|e| err(format!("pnpm-lock.yaml: {e}")))?;
+    let doc: serde_norway::Value =
+        serde_norway::from_str(text).map_err(|e| err(format!("pnpm-lock.yaml: {e}")))?;
 
     // Normalize a pnpm version ref: strip peer-dep suffix `( ... )`.
     fn norm_ver(v: &str) -> String {
@@ -1193,8 +1193,8 @@ pub fn swift_resolved(text: &str) -> Result<EdgeList> {
 /// The format records no inter-package edges, so each package hangs
 /// off [`FLAT_SRC`].
 pub fn pubspec_lock(text: &str) -> Result<EdgeList> {
-    let doc: serde_yml::Value =
-        serde_yml::from_str(text).map_err(|e| err(format!("pubspec.lock: {e}")))?;
+    let doc: serde_norway::Value =
+        serde_norway::from_str(text).map_err(|e| err(format!("pubspec.lock: {e}")))?;
     let mut edges: EdgeList = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     if let Some(pkgs) = doc.get("packages").and_then(|v| v.as_mapping()) {
@@ -1552,8 +1552,8 @@ fn indexed_edges(pkgs: &[PkgSpec]) -> EdgeList {
 /// name-version@hash`. No inter-package edges are recorded, so
 /// resolved `name@version` nodes hang off [`FLAT_SRC`].
 pub fn stack_lock(text: &str) -> Result<EdgeList> {
-    let doc: serde_yml::Value =
-        serde_yml::from_str(text).map_err(|e| err(format!("stack.yaml.lock: {e}")))?;
+    let doc: serde_norway::Value =
+        serde_norway::from_str(text).map_err(|e| err(format!("stack.yaml.lock: {e}")))?;
     let mut edges: EdgeList = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     if let Some(pkgs) = doc.get("packages").and_then(|v| v.as_sequence()) {
@@ -2560,12 +2560,12 @@ pub fn pdm_lock(text: &str) -> Result<EdgeList> {
 /// `name: constraint`. Constraint values are ranges, not pins, so
 /// dep names resolve through the lock's own name index.
 pub fn conda_lock(text: &str) -> Result<EdgeList> {
-    let doc: serde_yml::Value =
-        serde_yml::from_str(text).map_err(|e| err(format!("conda-lock.yml: {e}")))?;
+    let doc: serde_norway::Value =
+        serde_norway::from_str(text).map_err(|e| err(format!("conda-lock.yml: {e}")))?;
     let mut index = VerIndex::default();
     let mut pkgs: Vec<(String, Vec<String>)> = Vec::new();
     let push_pkg =
-        |index: &mut VerIndex, pkgs: &mut Vec<(String, Vec<String>)>, p: &serde_yml::Value| {
+        |index: &mut VerIndex, pkgs: &mut Vec<(String, Vec<String>)>, p: &serde_norway::Value| {
             let name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
             let ver = p.get("version").and_then(|v| v.as_str()).unwrap_or("");
             if name.is_empty() {
@@ -2576,11 +2576,11 @@ pub fn conda_lock(text: &str) -> Result<EdgeList> {
             let deps: Vec<String> = p
                 .get("dependencies")
                 .map(|d| match d {
-                    serde_yml::Value::Mapping(m) => m
+                    serde_norway::Value::Mapping(m) => m
                         .keys()
                         .filter_map(|k| k.as_str().map(String::from))
                         .collect(),
-                    serde_yml::Value::Sequence(s) => s
+                    serde_norway::Value::Sequence(s) => s
                         .iter()
                         .filter_map(|v| v.as_str().map(String::from))
                         .collect(),
@@ -2592,12 +2592,12 @@ pub fn conda_lock(text: &str) -> Result<EdgeList> {
     // `package:` may be a sequence (v1 unified) or a map keyed by
     // name (older per-platform style).
     match doc.get("package") {
-        Some(serde_yml::Value::Sequence(seq)) => {
+        Some(serde_norway::Value::Sequence(seq)) => {
             for p in seq {
                 push_pkg(&mut index, &mut pkgs, p);
             }
         }
-        Some(serde_yml::Value::Mapping(map)) => {
+        Some(serde_norway::Value::Mapping(map)) => {
             for (name, entries) in map {
                 let Some(n) = name.as_str() else { continue };
                 if n.is_empty() {
@@ -2611,7 +2611,7 @@ pub fn conda_lock(text: &str) -> Result<EdgeList> {
                         let deps: Vec<String> = e
                             .get("dependencies")
                             .map(|d| match d {
-                                serde_yml::Value::Mapping(m) => m
+                                serde_norway::Value::Mapping(m) => m
                                     .keys()
                                     .filter_map(|k| k.as_str().map(String::from))
                                     .collect(),
